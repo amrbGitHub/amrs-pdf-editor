@@ -428,7 +428,7 @@ enum Cmd {
         input: PathBuf,
         #[arg(short, long, default_value = "all")]
         pages: String,
-        /// Folder with text-detection.rten and text-recognition.rten.
+        /// Folder with text-detection.onnx and text-recognition.onnx.
         #[arg(long)]
         models: Option<PathBuf>,
         #[arg(long, default_value_t = 300.0)]
@@ -953,8 +953,8 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::Ocr { input, pages: spec, models, dpi, force, output } => {
-            let dir = models.unwrap_or_else(ocr::default_model_dir);
-            let engine = ocr::Ocr::load(&dir)?;
+            eprintln!("OCR models: {}", ocr::model_source(models.as_deref()));
+            let engine = ocr::Ocr::open(models.as_deref())?;
             let b = ctx.read(&input)?;
             let list = ranges(&b, &spec)?;
             let (out, words) = ocr::ocr_pdf(&b, &engine, &list, dpi, force)?;

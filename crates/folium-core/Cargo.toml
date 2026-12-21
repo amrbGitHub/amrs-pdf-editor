@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["bundled-models"]
+# Build the ocrs OCR models (~12 MB, CC BY-SA 4.0) into the binary.
+bundled-models = []
+
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate"] }
 

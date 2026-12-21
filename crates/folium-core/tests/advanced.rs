@@ -279,13 +279,12 @@ fn batch_actions() {
 }
 
 #[test]
-fn ocr_when_models_available() {
-    let dir = folium_core::ocr::default_model_dir();
-    if !folium_core::ocr::models_present(&dir) {
-        eprintln!("skipping OCR test: models not installed in {}", dir.display());
+fn ocr_with_built_in_models() {
+    if !folium_core::ocr::has_bundled_models() {
+        eprintln!("skipping OCR test: built without bundled-models");
         return;
     }
-    let ocr = folium_core::ocr::Ocr::load(&dir).unwrap();
+    let ocr = folium_core::ocr::Ocr::bundled().unwrap();
     // Simulate a scan: rasterise a text page into an image-only PDF.
     let page = doc(&["Passport number X12345678 issued in Amsterdam"]);
     let png = convert::export_images(&page, &[0], 200.0, convert::ExportFormat::Png).unwrap().remove(0);
@@ -294,5 +293,6 @@ fn ocr_when_models_available() {
     let (out, words) = folium_core::ocr::ocr_pdf(&scan, &ocr, &[], 200.0, false).unwrap();
     assert!(words >= 5, "{words}");
     let t = page_text(&out, 0).to_lowercase();
-    assert!(t.contains("passport") && t.contains("amsterdam"), "{t}");
+    assert!(t.contains("passport number x12345678"), "words of a line stay together: {t}");
+    assert!(t.contains("amsterdam"), "{t}");
 }

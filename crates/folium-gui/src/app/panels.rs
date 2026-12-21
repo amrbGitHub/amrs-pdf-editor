@@ -52,7 +52,7 @@ pub(super) struct Extra {
     id_password: String,
     sign_reason: String,
     sign_location: String,
-    ocr_dir: PathBuf,
+    ocr_dir: Option<PathBuf>,
     ocr_force: bool,
     ocr_dpi: f32,
     ocr_job: Option<Job>,
@@ -95,7 +95,7 @@ impl Default for Extra {
             id_password: String::new(),
             sign_reason: String::new(),
             sign_location: String::new(),
-            ocr_dir: ocr::default_model_dir(),
+            ocr_dir: None,
             ocr_force: false,
             ocr_dpi: 300.0,
             ocr_job: None,
@@ -534,30 +534,35 @@ impl App {
     }
 
     pub(super) fn ocr_panel(&mut self, ui: &mut egui::Ui) {
-        let present = ocr::models_present(&self.x.ocr_dir);
+        let custom_ok = self.x.ocr_dir.as_deref().is_none_or(ocr::models_present);
+        let present = custom_ok && (self.x.ocr_dir.is_some() || ocr::has_bundled_models() || ocr::models_present(&ocr::default_model_dir()));
         heading(ui, "Recognise text in scanned pages");
-        note(ui, "Adds an invisible text layer so scans become searchable and copyable. The page image is not changed.");
+        note(ui, "Adds an invisible text layer so scans become searchable and copyable. The page image is not changed. Runs entirely on this computer.");
         ui.add_space(4.0);
-        ui.label(RichText::new(format!("Models: {}", self.x.ocr_dir.display())).small());
-        if present {
-            ui.colored_label(Color32::LIGHT_GREEN, "✔ OCR models installed");
-        } else {
-            ui.colored_label(Color32::from_rgb(255, 190, 80), "OCR models not installed yet");
-            note(ui, "OCR runs entirely on this computer, using the open-source ocrs engine. Folium never downloads anything by itself. Download these two files (about 12 MB) and put them in the folder above:");
+        ui.label(RichText::new(format!("Models: {}", ocr::model_source(self.x.ocr_dir.as_deref()))).small());
+        if !present {
+            ui.colored_label(Color32::from_rgb(255, 190, 80), "OCR models not found");
+            note(ui, "Put text-detection.onnx and text-recognition.onnx in the chosen folder. The ocrs project publishes them at:");
             for (_, url) in ocr::MODEL_URLS {
                 ui.hyperlink_to(RichText::new(url).small(), url);
             }
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("📂 Open models folder").clicked() {
-                open_in_file_manager(&self.x.ocr_dir);
-            }
-            if ui.button("Choose folder…").clicked() {
+            if ui.button("Use my own models…").clicked() {
                 if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                    self.x.ocr_dir = d;
+                    self.x.ocr_dir = Some(d);
                 }
             }
+            if self.x.ocr_dir.is_some() && ui.button("Use built-in models").clicked() {
+                self.x.ocr_dir = None;
+            }
+            if ui.button("📂 Models folder").on_hover_text("Models placed here replace the built-in ones").clicked() {
+                open_in_file_manager(&ocr::default_model_dir());
+            }
         });
+        if ocr::has_bundled_models() {
+            note(ui, "Built-in models: ocrs (github.com/robertknight/ocrs-models), trained on the HierText dataset by Google Research, CC BY-SA 4.0.");
+        }
         ui.separator();
         ui.add(egui::Slider::new(&mut self.x.ocr_dpi, 150.0..=400.0).text("DPI"));
         ui.checkbox(&mut self.x.ocr_force, "Also pages that already contain text");
@@ -573,7 +578,7 @@ impl App {
             std::thread::Builder::new()
                 .stack_size(64 << 20)
                 .spawn(move || {
-                    let r = ocr::Ocr::load(&dir).and_then(|o| ocr::ocr_pdf(&bytes, &o, &[], dpi, force)).map_err(|e| e.to_string());
+                    let r = ocr::Ocr::open(dir.as_deref()).and_then(|o| ocr::ocr_pdf(&bytes, &o, &[], dpi, force)).map_err(|e| e.to_string());
                     let _ = tx.send(r);
                 })
                 .ok();

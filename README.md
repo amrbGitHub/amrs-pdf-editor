@@ -8,8 +8,7 @@ website or hand to closed-source software. Folium does the everyday PDF jobs
 entirely on your own computer:
 
 - **No network access.** No uploads, accounts, telemetry or update pings. The
-  code has no networking at all. Even OCR models are files you download
-  yourself.
+  code has no networking at all.
 - **Memory-safe.** Pure Rust from file parsing through to rendering. There is
   no PDFium, MuPDF or Ghostscript, and `folium-core` is
   `#![forbid(unsafe_code)]`.
@@ -28,7 +27,7 @@ left out on purpose.
 | Export a PDF | ✅ | Word (.docx), HTML, Markdown, text, PNG/JPEG pages at any DPI |
 | Combine files | ✅ | merge any number of PDFs, form fields kept |
 | Organize pages | ✅ | reorder, rotate, delete, duplicate, extract, insert blank pages or other PDFs, split |
-| Scan & OCR | ✅ | offline OCR with the pure-Rust [ocrs](https://github.com/robertknight/ocrs) engine; adds an invisible, searchable text layer |
+| Scan & OCR | ✅ | offline OCR with the pure-Rust [ocrs](https://github.com/robertknight/ocrs) engine and built-in models; adds an invisible, searchable text layer |
 | Protect a PDF | ✅ | **AES-256** (PDF 2.0, R6), with print/copy/edit permissions; remove a password you know |
 | Redact a PDF | ✅ | **real redaction**: affected pages are flattened so the hidden content is gone from the file, not just covered |
 | Compress a PDF | ✅ | drops unused objects, uses object streams, re-encodes and downsamples images, never makes a file larger |
@@ -112,7 +111,7 @@ folium sign form.pdf --id jane.p12 --id-password '…' --field client --reason "
 folium verify signed.pdf
 
 # OCR, standards, accessibility, print
-folium ocr scan.pdf -o searchable.pdf          # models: see "OCR models" below
+folium ocr scan.pdf -o searchable.pdf
 folium pdfa doc.pdf -o archive.pdf --rasterize
 folium accessibility doc.pdf --lang en-US -o accessible.pdf
 folium preflight brochure.pdf
@@ -129,18 +128,20 @@ folium batch *.pdf --preset share -o shared/   # see `folium actions`
 
 ## OCR models
 
-OCR uses [ocrs](https://github.com/robertknight/ocrs), which needs two model
-files (about 12 MB). Folium never downloads anything itself. Get them once:
+OCR uses [ocrs](https://github.com/robertknight/ocrs), a pure-Rust engine. Its
+two model files (about 12 MB) are **built into Folium**, so OCR works offline
+from the first launch with no setup.
 
-- https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.rten
-- https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.rten
+To use different models, put `text-detection.onnx` and `text-recognition.onnx`
+in `%APPDATA%\folium\models` (Windows) or `~/.local/share/folium/models`, or
+pass `--models DIR` (in the app: Scan & OCR → "Use my own models…"). To build
+Folium without the built-in models, use `--no-default-features` on
+`folium-core`.
 
-and put them in `%APPDATA%\folium\models` (Windows) or
-`~/.local/share/folium/models`, or pass `--models DIR`. The desktop app's
-Scan & OCR panel shows the folder and links. Use a `--release` build for OCR,
-because debug builds are very slow at it.
-
-Run `folium <command> --help` for every option.
+The built-in models are *Ocrs models (https://github.com/robertknight/ocrs-models),
+trained on the HierText dataset by Google Research. Licensed under CC BY-SA 4.0.*
+See [`crates/folium-core/models/LICENSE.md`](crates/folium-core/models/LICENSE.md).
+They are the only part of Folium that isn't MIT/Apache.
 
 ## Architecture
 
@@ -198,4 +199,4 @@ Contributions are welcome, especially on items from the roadmap.
 ## License
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at
-your option.
+your option. The bundled OCR model files are CC BY-SA 4.0 (see above).

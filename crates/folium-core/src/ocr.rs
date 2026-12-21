@@ -2,9 +2,11 @@
 //! engine, and add it as an invisible, selectable and searchable text layer.
 //! The page image stays exactly as it was.
 //!
-//! The neural-network models (about 12 MB) are not bundled. They are loaded
-//! from [`default_model_dir`] or a directory you choose. Folium never
-//! downloads anything on its own: see [`MODEL_URLS`] for where to get them.
+//! The ocrs models (about 12 MB, CC BY-SA 4.0, see `models/LICENSE.md`) are
+//! built into Folium by default (`bundled-models` feature), so OCR works
+//! offline with no setup. To use other models, put `text-detection.onnx` and
+//! `text-recognition.onnx` in [`default_model_dir`] or pass a directory.
+//! Folium never downloads anything on its own.
 
 use crate::geometry::PageFrame;
 use crate::render::Renderer;
@@ -15,8 +17,8 @@ use std::path::{Path, PathBuf};
 
 /// The two model files and where the `ocrs` project publishes them.
 pub const MODEL_URLS: [(&str, &str); 2] = [
-    ("text-detection.rten", "https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.rten"),
-    ("text-recognition.rten", "https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.rten"),
+    ("text-detection.onnx", "https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx"),
+    ("text-recognition.onnx", "https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.onnx"),
 ];
 
 /// `%APPDATA%\folium\models` on Windows, `~/.local/share/folium/models` or
@@ -49,7 +51,53 @@ pub struct Ocr {
     engine: ocrs::OcrEngine,
 }
 
+#[cfg(feature = "bundled-models")]
+const BUNDLED: Option<(&[u8], &[u8])> = Some((include_bytes!("../models/text-detection.onnx"), include_bytes!("../models/text-recognition.onnx")));
+#[cfg(not(feature = "bundled-models"))]
+const BUNDLED: Option<(&[u8], &[u8])> = None;
+
+/// Were models built into this copy of Folium?
+pub fn has_bundled_models() -> bool {
+    BUNDLED.is_some()
+}
+
+/// Which models [`Ocr::open`] will use.
+pub fn model_source(custom: Option<&Path>) -> String {
+    match custom {
+        Some(d) => d.display().to_string(),
+        None if models_present(&default_model_dir()) => default_model_dir().display().to_string(),
+        None if has_bundled_models() => "built-in ocrs models".into(),
+        None => "none installed".into(),
+    }
+}
+
 impl Ocr {
+    /// Open the OCR engine: models in `custom` if given; otherwise your own
+    /// models in [`default_model_dir`] if present; otherwise the built-in ones.
+    pub fn open(custom: Option<&Path>) -> Result<Ocr> {
+        if let Some(d) = custom {
+            return Ocr::load(d);
+        }
+        let dir = default_model_dir();
+        if models_present(&dir) || !has_bundled_models() {
+            return Ocr::load(&dir);
+        }
+        Ocr::bundled()
+    }
+
+    /// The models built into Folium.
+    pub fn bundled() -> Result<Ocr> {
+        let (det, rec) = BUNDLED.ok_or_else(|| Error::Other("this build of Folium has no built-in OCR models".into()))?;
+        let load = |b: &'static [u8]| rten::Model::load_static_slice(b).map_err(|e| Error::Other(format!("could not load built-in OCR model: {e}")));
+        Ocr::with_models(load(det)?, load(rec)?)
+    }
+
+    fn with_models(detection: rten::Model, recognition: rten::Model) -> Result<Ocr> {
+        let engine = ocrs::OcrEngine::new(OcrEngineParams { detection_model: Some(detection), recognition_model: Some(recognition), ..Default::default() })
+            .map_err(|e| Error::Other(e.to_string()))?;
+        Ok(Ocr { engine })
+    }
+
     /// Load the models from a directory containing the files in [`MODEL_URLS`].
     pub fn load(dir: &Path) -> Result<Ocr> {
         if !models_present(dir) {
@@ -61,13 +109,7 @@ impl Ocr {
             )));
         }
         let load = |f: &str| rten::Model::load_file(dir.join(f)).map_err(|e| Error::Other(format!("could not load OCR model {f}: {e}")));
-        let engine = ocrs::OcrEngine::new(OcrEngineParams {
-            detection_model: Some(load(MODEL_URLS[0].0)?),
-            recognition_model: Some(load(MODEL_URLS[1].0)?),
-            ..Default::default()
-        })
-        .map_err(|e| Error::Other(e.to_string()))?;
-        Ok(Ocr { engine })
+        Ocr::with_models(load(MODEL_URLS[0].0)?, load(MODEL_URLS[1].0)?)
     }
 
     /// Recognise words in an RGB image.
@@ -94,24 +136,33 @@ impl Ocr {
 
     /// Plain text of an image, one line per detected line.
     pub fn text(&self, rgb: &image::RgbImage) -> Result<String> {
-        let words = self.words(rgb)?;
-        let mut lines: Vec<(f32, Vec<&Word>)> = Vec::new();
-        for w in &words {
-            match lines.iter_mut().find(|(y, _)| (y - (w.y + w.h / 2.0)).abs() < w.h * 0.6) {
-                Some((_, l)) => l.push(w),
-                None => lines.push((w.y + w.h / 2.0, vec![w])),
-            }
-        }
-        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Ok(lines
-            .into_iter()
-            .map(|(_, mut l)| {
-                l.sort_by(|a, b| a.x.total_cmp(&b.x));
-                l.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")
-            })
-            .collect::<Vec<_>>()
-            .join("\n"))
+        Ok(lines(&self.words(rgb)?).into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n"))
     }
+}
+
+/// Group words into lines (top to bottom, words left to right). Each result
+/// spans its whole line and holds the words separated by spaces.
+pub fn lines(words: &[Word]) -> Vec<Word> {
+    let mut groups: Vec<(f32, Vec<&Word>)> = Vec::new();
+    for w in words {
+        let mid = w.y + w.h / 2.0;
+        match groups.iter_mut().find(|(y, l)| (y - mid).abs() < w.h.max(l[0].h) * 0.5) {
+            Some((_, l)) => l.push(w),
+            None => groups.push((mid, vec![w])),
+        }
+    }
+    groups.sort_by(|a, b| a.0.total_cmp(&b.0));
+    groups
+        .into_iter()
+        .map(|(_, mut l)| {
+            l.sort_by(|a, b| a.x.total_cmp(&b.x));
+            let x = l[0].x;
+            let y = l.iter().map(|w| w.y).fold(f32::MAX, f32::min);
+            let right = l.iter().map(|w| w.x + w.w).fold(f32::MIN, f32::max);
+            let bottom = l.iter().map(|w| w.y + w.h).fold(f32::MIN, f32::max);
+            Word { text: l.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), x, y, w: right - x, h: bottom - y }
+        })
+        .collect()
 }
 
 /// Make a scanned PDF searchable. Pages that already contain text are left
@@ -140,7 +191,7 @@ pub fn ocr_pdf(bytes: &[u8], ocr: &Ocr, pages: &[usize], dpi: f32, force: bool) 
         let frame = PageFrame::of(&doc, id);
         let font = add_resource(&mut doc, id, b"Font", "FoOcr", standard_font("Helvetica"))?;
         let mut ops = String::from("q\n");
-        for w in &words {
+        for w in &lines(&words) {
             let (x, y, wd, h) = (w.x / scale, w.y / scale, w.w / scale, w.h / scale);
             let size = (h * 0.9).max(1.0);
             let natural = approx_text_width(&w.text, size).max(0.1);
