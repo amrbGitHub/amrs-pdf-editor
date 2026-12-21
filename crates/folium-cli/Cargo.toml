@@ -1,0 +1,16 @@
+[package]
+name = "folium-cli"
+description = "Command-line interface for Folium, a private, local PDF toolkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "folium"
+path = "src/main.rs"
+
+[dependencies]
+folium-core = { path = "../folium-core" }
+anyhow.workspace = true
+clap.workspace = true

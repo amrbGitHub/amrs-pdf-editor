@@ -1,0 +1,17 @@
+[package]
+name = "folium-gui"
+description = "Desktop app for Folium, a private, local PDF toolkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "folium-app"
+path = "src/main.rs"
+
+[dependencies]
+folium-core = { path = "../folium-core" }
+eframe.workspace = true
+rfd.workspace = true
+image.workspace = true
