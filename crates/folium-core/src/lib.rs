@@ -22,9 +22,19 @@
 
 #![forbid(unsafe_code)]
 
+pub mod accessibility;
 pub mod annotate;
+pub mod attachments;
+pub mod batch;
 pub mod convert;
+pub mod edit;
+pub mod export;
 pub mod forms;
+pub mod index;
+pub mod javascript;
+pub mod ocr;
+pub mod pdfa;
+pub mod preflight;
 pub mod geometry;
 pub mod info;
 pub mod optimize;
@@ -34,7 +44,10 @@ pub mod privacy;
 pub mod redact;
 pub mod render;
 pub mod security;
+pub mod sign;
 pub mod text;
+pub mod xfdf;
+mod der;
 mod util;
 
 pub use geometry::{Color, ViewRect};

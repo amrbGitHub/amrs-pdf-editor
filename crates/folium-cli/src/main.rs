@@ -8,6 +8,10 @@ use folium_core::convert::{self, ExportFormat, PageSize};
 use folium_core::overlay::{self, Overlay, Position};
 use folium_core::pages;
 use folium_core::redact::{self, Redaction};
+use folium_core::edit::{self, LinkTarget};
+use folium_core::forms::NewField;
+use folium_core::sign::{self, SignOptions, Signer};
+use folium_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, preflight, xfdf};
 use folium_core::{forms, info, optimize, privacy, security, text, Color, ViewRect};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -238,8 +242,275 @@ enum Cmd {
     },
     /// Search for text.
     Search { input: PathBuf, query: String },
-    /// Compare the text of two documents.
-    Compare { a: PathBuf, b: PathBuf },
+    /// Compare the text of two documents (or, with --visual, their pages).
+    Compare {
+        a: PathBuf,
+        b: PathBuf,
+        /// Write images highlighting visual changes into this directory.
+        #[arg(long)]
+        visual: Option<PathBuf>,
+    },
+
+    // ---- Edit a PDF ----
+    /// Find and replace text in the document's own text.
+    EditText {
+        input: PathBuf,
+        find: String,
+        replace: String,
+        #[arg(short, long, default_value = "all")]
+        pages: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Cover an area and type new text over it ("retype").
+    Retype {
+        input: PathBuf,
+        /// x,y,w,h in points from the top-left.
+        #[arg(long)]
+        area: String,
+        text: String,
+        #[arg(long, default_value_t = 1)]
+        page: usize,
+        #[arg(long, default_value_t = 11.0)]
+        size: f32,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Crop pages to x,y,w,h (points from the top-left).
+    Crop {
+        input: PathBuf,
+        area: String,
+        #[arg(short, long, default_value = "all")]
+        pages: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Add a link: to a web address or to "page:N".
+    Link {
+        input: PathBuf,
+        target: String,
+        #[arg(long)]
+        area: String,
+        #[arg(long, default_value_t = 1)]
+        page: usize,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// List links.
+    Links { input: PathBuf },
+
+    // ---- Rich media / attachments ----
+    /// Attach files (any type: video, audio, spreadsheets...).
+    Attach {
+        input: PathBuf,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Show a paperclip icon on this page instead of only listing it.
+        #[arg(long)]
+        page: Option<usize>,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// List attachments.
+    Attachments { input: PathBuf },
+    /// Save an attachment to disk.
+    Detach {
+        input: PathBuf,
+        name: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Remove an attachment.
+    Unattach {
+        input: PathBuf,
+        name: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+
+    // ---- JavaScript ----
+    /// Show all JavaScript in a document (never runs it).
+    Scripts { input: PathBuf },
+    /// Add or replace a document-level script.
+    AddScript {
+        input: PathBuf,
+        name: String,
+        /// File with the JavaScript code.
+        code: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Remove all JavaScript.
+    RemoveScripts { input: PathBuf, #[arg(short, long)] output: PathBuf },
+
+    // ---- Prepare a form ----
+    /// Add a form field.
+    AddField {
+        input: PathBuf,
+        name: String,
+        #[arg(long, value_enum)]
+        kind: FieldType,
+        #[arg(long)]
+        area: String,
+        #[arg(long, default_value_t = 1)]
+        page: usize,
+        /// Choices for a dropdown, comma separated.
+        #[arg(long)]
+        options: Option<String>,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Remove a form field.
+    RemoveField { input: PathBuf, name: String, #[arg(short, long)] output: PathBuf },
+    /// Burn form fields (and with --comments, comments) into the page.
+    Flatten {
+        input: PathBuf,
+        #[arg(long)]
+        comments: bool,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+
+    // ---- Send for comments ----
+    /// Export comments to an XFDF file to send to reviewers.
+    ExportComments { input: PathBuf, #[arg(short, long)] output: PathBuf },
+    /// Merge comments from reviewers' XFDF files.
+    ImportComments {
+        input: PathBuf,
+        #[arg(required = true)]
+        xfdf: Vec<PathBuf>,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+
+    // ---- Use a certificate / e-signatures ----
+    /// Create a self-signed digital ID (.p12).
+    NewId {
+        name: String,
+        #[arg(long)]
+        email: Option<String>,
+        #[arg(long, default_value_t = 5)]
+        years: u32,
+        /// Password to protect the .p12 file.
+        #[arg(long)]
+        id_password: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Digitally sign with a .p12/.pfx certificate.
+    Sign {
+        input: PathBuf,
+        #[arg(long)]
+        id: PathBuf,
+        #[arg(long)]
+        id_password: String,
+        /// Sign this existing (empty) signature field.
+        #[arg(long)]
+        field: Option<String>,
+        /// Visible signature box x,y,w,h. Omit for an invisible signature.
+        #[arg(long)]
+        area: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        page: usize,
+        #[arg(long, default_value = "")]
+        reason: String,
+        #[arg(long, default_value = "")]
+        location: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Check digital signatures.
+    Verify { input: PathBuf },
+
+    // ---- Scan & OCR ----
+    /// Recognise text in scanned pages and make them searchable.
+    Ocr {
+        input: PathBuf,
+        #[arg(short, long, default_value = "all")]
+        pages: String,
+        /// Folder with text-detection.rten and text-recognition.rten.
+        #[arg(long)]
+        models: Option<PathBuf>,
+        #[arg(long, default_value_t = 300.0)]
+        dpi: f32,
+        /// Also process pages that already have text.
+        #[arg(long)]
+        force: bool,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+
+    // ---- PDF standards / accessibility / print ----
+    /// Convert to PDF/A-2b for archiving.
+    Pdfa {
+        input: PathBuf,
+        /// Turn pages with non-embedded fonts into images.
+        #[arg(long)]
+        rasterize: bool,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Check PDF/A-2b conformance.
+    PdfaCheck { input: PathBuf },
+    /// Accessibility report; with -o, also apply automatic fixes.
+    Accessibility {
+        input: PathBuf,
+        #[arg(long, default_value = "en-US")]
+        lang: String,
+        #[arg(long, default_value = "")]
+        title: String,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Print preflight report.
+    Preflight { input: PathBuf },
+    /// Set trim and bleed boxes, optionally add crop marks.
+    PrintPrep {
+        input: PathBuf,
+        #[arg(long, default_value_t = 3.0)]
+        bleed_mm: f32,
+        #[arg(long)]
+        marks: bool,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+
+    // ---- Convert ----
+    /// Export to Word (.docx), HTML or Markdown, chosen by the output extension.
+    Convert { input: PathBuf, #[arg(short, long)] output: PathBuf },
+
+    // ---- Search index ----
+    /// Build or update the search index of a folder of PDFs.
+    Index { folder: PathBuf },
+    /// Search an indexed folder.
+    Find { folder: PathBuf, query: String },
+
+    // ---- Guided actions ----
+    /// Run an action on many files. Use --preset or --steps.
+    Batch {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// One of: share, archive, accessible, confidential, email
+        #[arg(long)]
+        preset: Option<String>,
+        /// File with one step per line.
+        #[arg(long)]
+        steps: Option<PathBuf>,
+        /// Output directory.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// List the steps and presets available for `batch`.
+    Actions,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FieldType {
+    Text,
+    Multiline,
+    Checkbox,
+    Dropdown,
+    Signature,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -296,6 +567,10 @@ fn page(p: usize) -> Result<usize> {
     p.checked_sub(1).context("pages are numbered from 1")
 }
 
+fn rect(s: &str) -> Result<ViewRect> {
+    ViewRect::parse(s).with_context(|| format!("expected x,y,w,h in points, got '{s}'"))
+}
+
 fn ranges(bytes: &[u8], spec: &str) -> Result<Vec<usize>> {
     Ok(pages::parse_ranges(spec, folium_core::page_count(bytes)?)?)
 }
@@ -312,9 +587,16 @@ fn key_values(items: &[String]) -> Result<Vec<(String, String)>> {
 }
 
 fn main() {
-    if let Err(e) = run(Cli::parse()) {
-        eprintln!("error: {e:#}");
-        std::process::exit(1);
+    // Parsing and some operations (OCR, rendering) need more than the
+    // default 1 MB main-thread stack on Windows.
+    let worker = std::thread::Builder::new().stack_size(64 << 20).spawn(|| run(Cli::parse())).expect("spawn worker thread");
+    match worker.join() {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            eprintln!("error: {e:#}");
+            std::process::exit(1);
+        }
+        Err(_) => std::process::exit(101),
     }
 }
 
@@ -476,8 +758,13 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::Create { inputs, output, paper } => {
-            if inputs.len() == 1 && inputs[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")) {
+            let ext = inputs[0].extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if inputs.len() == 1 && ext == "txt" {
                 write(&output, &convert::text_to_pdf(&fs::read_to_string(&inputs[0])?, 11.0)?)?;
+            } else if inputs.len() == 1 && ext == "md" {
+                write(&output, &export::markdown_to_pdf(&fs::read_to_string(&inputs[0])?)?)?;
+            } else if inputs.len() == 1 && matches!(ext.as_str(), "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx" | "odp" | "html" | "htm") {
+                write(&output, &export::office_to_pdf(&inputs[0])?)?;
             } else {
                 let imgs = inputs.iter().map(fs::read).collect::<std::io::Result<Vec<_>>>()?;
                 let size = match paper {
@@ -502,13 +789,299 @@ fn run(cli: Cli) -> Result<()> {
                 println!("p{:<4} {}", h.page + 1, h.line);
             }
         }
-        Cmd::Compare { a, b } => {
-            let c = text::compare(&ctx.read(&a)?, &ctx.read(&b)?)?;
+        Cmd::Compare { a, b, visual } => {
+            let (ba, bb) = (ctx.read(&a)?, ctx.read(&b)?);
+            if let Some(dir) = visual {
+                fs::create_dir_all(&dir)?;
+                let n = folium_core::page_count(&ba)?.min(folium_core::page_count(&bb)?);
+                for p in 0..n {
+                    let d = text::visual_compare(&ba, p, &bb, p, 100.0)?;
+                    let img = image::RgbaImage::from_raw(d.image.width, d.image.height, d.image.pixels).context("image")?;
+                    let path = dir.join(format!("diff-{:03}.png", p + 1));
+                    img.save(&path)?;
+                    println!("page {}: {:.2}% changed -> {}", p + 1, d.changed * 100.0, path.display());
+                }
+            }
+            let c = text::compare(&ba, &bb)?;
             if c.identical() {
                 println!("text is identical ({} pages)", c.pages_a);
             } else {
                 println!("pages: {} vs {}  |  +{} / -{} lines\n", c.pages_a, c.pages_b, c.inserted_lines, c.deleted_lines);
                 print!("{}", c.diff);
+            }
+        }
+
+        Cmd::EditText { input, find, replace, pages: spec, output } => {
+            let b = ctx.read(&input)?;
+            let list = ranges(&b, &spec)?;
+            let (out, n) = edit::replace_text(&b, &find, &replace, &list)?;
+            if n == 0 {
+                bail!("'{find}' not found as editable text (it may be split across text runs or be part of an image; try `retype`)");
+            }
+            println!("replaced {n} occurrence(s)");
+            write(&output, &out)?;
+        }
+        Cmd::Retype { input, area, text: t, page: p, size, output } => {
+            let r = rect(&area)?;
+            write(&output, &edit::retype(&ctx.read(&input)?, page(p)?, r, &t, size, Color::BLACK, Color::WHITE)?)?;
+        }
+        Cmd::Crop { input, area, pages: spec, output } => {
+            let b = ctx.read(&input)?;
+            let list = ranges(&b, &spec)?;
+            write(&output, &edit::crop(&b, &list, rect(&area)?)?)?;
+        }
+        Cmd::Link { input, target, area, page: p, output } => {
+            let t = match target.strip_prefix("page:") {
+                Some(n) => LinkTarget::Page(page(n.parse().context("page:N")?)?),
+                None => LinkTarget::Url(target),
+            };
+            write(&output, &edit::add_link(&ctx.read(&input)?, page(p)?, rect(&area)?, t)?)?;
+        }
+        Cmd::Links { input } => {
+            for l in edit::list_links(&ctx.read(&input)?)? {
+                let t = match l.target {
+                    LinkTarget::Url(u) => u,
+                    LinkTarget::Page(p) => format!("page {}", p + 1),
+                };
+                println!("p{:<4} {:>6.0},{:<6.0} -> {t}", l.page + 1, l.rect.x, l.rect.y);
+            }
+        }
+        Cmd::Attach { input, files, page: p, output } => {
+            let mut b = ctx.read(&input)?;
+            for (i, f) in files.iter().enumerate() {
+                let data = fs::read(f).with_context(|| format!("reading {}", f.display()))?;
+                let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                b = match p {
+                    Some(p) => attachments::attach_to_page(&b, page(p)?, 20.0, 20.0 + 28.0 * i as f32, &name, &data)?,
+                    None => attachments::attach(&b, &name, &data, "")?,
+                };
+            }
+            write(&output, &b)?;
+        }
+        Cmd::Attachments { input } => {
+            let list = attachments::list(&ctx.read(&input)?)?;
+            if list.is_empty() {
+                println!("no attachments");
+            }
+            for a in list {
+                let at = a.page.map(|p| format!("page {}", p + 1)).unwrap_or_else(|| "document".into());
+                println!("{:<40} {:>10}  {at}  {}", a.name, human(a.size), a.description);
+            }
+        }
+        Cmd::Detach { input, name, output } => write(&output, &attachments::extract(&ctx.read(&input)?, &name)?)?,
+        Cmd::Unattach { input, name, output } => write(&output, &attachments::remove(&ctx.read(&input)?, &name)?)?,
+        Cmd::Scripts { input } => {
+            let list = javascript::list(&ctx.read(&input)?)?;
+            if list.is_empty() {
+                println!("no JavaScript");
+            }
+            for s in list {
+                println!("== {} ==\n{}\n", s.location, s.code.trim());
+            }
+        }
+        Cmd::AddScript { input, name, code, output } => {
+            write(&output, &javascript::set_document_script(&ctx.read(&input)?, &name, &fs::read_to_string(code)?)?)?;
+        }
+        Cmd::RemoveScripts { input, output } => write(&output, &javascript::remove_all(&ctx.read(&input)?)?)?,
+        Cmd::AddField { input, name, kind, area, page: p, options, output } => {
+            let k = match kind {
+                FieldType::Text => NewField::Text { multiline: false },
+                FieldType::Multiline => NewField::Text { multiline: true },
+                FieldType::Checkbox => NewField::Checkbox,
+                FieldType::Signature => NewField::Signature,
+                FieldType::Dropdown => NewField::Dropdown(
+                    options.context("--options a,b,c is required for a dropdown")?.split(',').map(|o| o.trim().to_string()).collect(),
+                ),
+            };
+            write(&output, &forms::add_field(&ctx.read(&input)?, page(p)?, rect(&area)?, &name, k)?)?;
+        }
+        Cmd::RemoveField { input, name, output } => write(&output, &forms::remove_field(&ctx.read(&input)?, &name)?)?,
+        Cmd::Flatten { input, comments, output } => write(&output, &forms::flatten(&ctx.read(&input)?, comments)?)?,
+        Cmd::ExportComments { input, output } => {
+            let x = xfdf::export(&ctx.read(&input)?)?;
+            write(&output, x.as_bytes())?;
+        }
+        Cmd::ImportComments { input, xfdf: files, output } => {
+            let mut b = ctx.read(&input)?;
+            for f in files {
+                let (nb, n) = xfdf::import(&b, &fs::read_to_string(&f)?)?;
+                println!("{}: {n} comment(s) added", f.display());
+                b = nb;
+            }
+            write(&output, &b)?;
+        }
+        Cmd::NewId { name, email, years, id_password, output } => {
+            let s = Signer::self_signed(&name, email.as_deref(), years)?;
+            write(&output, &s.to_pkcs12(&id_password)?)?;
+            println!("keep this file and its password safe: anyone with both can sign as '{name}'");
+        }
+        Cmd::Sign { input, id, id_password, field, area, page: p, reason, location, output } => {
+            let signer = Signer::from_pkcs12(&fs::read(&id)?, &id_password)?;
+            let opts = SignOptions {
+                reason,
+                location,
+                page: page(p)?,
+                rect: area.as_deref().map(rect).transpose()?,
+                field,
+                ..Default::default()
+            };
+            write(&output, &sign::sign(&ctx.read(&input)?, &signer, &opts)?)?;
+            println!("signed as {}", signer.name);
+        }
+        Cmd::Verify { input } => {
+            let b = ctx.read(&input)?;
+            let list = sign::verify(&b)?;
+            let empty = sign::unsigned_fields(&b)?;
+            if list.is_empty() {
+                println!("no digital signatures");
+            }
+            for s in &list {
+                let status = if s.valid { "VALID" } else { "INVALID" };
+                println!("{status:<8} {} ({}) field '{}' {}", s.signer, s.signed_at, s.field, s.reason);
+                if let Some(p) = &s.problem {
+                    println!("         problem: {p}");
+                }
+                if s.modified_after {
+                    println!("         the document was changed or signed again after this signature");
+                }
+                if s.self_signed {
+                    println!("         self-signed: the identity is not confirmed by a certificate authority");
+                }
+            }
+            for (f, p) in empty {
+                println!("UNSIGNED field '{f}' on page {}", p + 1);
+            }
+        }
+        Cmd::Ocr { input, pages: spec, models, dpi, force, output } => {
+            let dir = models.unwrap_or_else(ocr::default_model_dir);
+            let engine = ocr::Ocr::load(&dir)?;
+            let b = ctx.read(&input)?;
+            let list = ranges(&b, &spec)?;
+            let (out, words) = ocr::ocr_pdf(&b, &engine, &list, dpi, force)?;
+            println!("recognised {words} word(s)");
+            write(&output, &out)?;
+        }
+        Cmd::Pdfa { input, rasterize, output } => {
+            let (out, issues) = pdfa::convert(&ctx.read(&input)?, pdfa::PdfaOptions { rasterize_unembedded: rasterize })?;
+            write(&output, &out)?;
+            if issues.is_empty() {
+                println!("PDF/A-2b: no remaining issues found");
+            } else {
+                println!("remaining issues (try --rasterize):");
+                for i in issues {
+                    println!("  {i}");
+                }
+            }
+        }
+        Cmd::PdfaCheck { input } => {
+            let issues = pdfa::check(&ctx.read(&input)?)?;
+            if issues.is_empty() {
+                println!("no PDF/A-2b issues found");
+            }
+            for i in issues {
+                println!("{i}");
+            }
+        }
+        Cmd::Accessibility { input, lang, title, output } => {
+            let mut b = ctx.read(&input)?;
+            if let Some(out) = &output {
+                b = accessibility::fix(&b, &lang, &title)?;
+                write(out, &b)?;
+            }
+            for c in accessibility::check(&b)? {
+                let mark = if c.passed { "PASS" } else if c.fixable { "FIX " } else { "FAIL" };
+                println!("{mark}  {:<30} {}", c.name, c.detail);
+            }
+        }
+        Cmd::Preflight { input } => {
+            let r = preflight::preflight(&ctx.read(&input)?)?;
+            for p in &r.pages {
+                println!(
+                    "page {:<4} {:.0} x {:.0} mm  trim:{} bleed:{}  images:{}",
+                    p.page + 1,
+                    p.width_mm,
+                    p.height_mm,
+                    if p.has_trim_box { "yes" } else { "no" },
+                    if p.has_bleed_box { "yes" } else { "no" },
+                    p.images.iter().map(|(w, h, ppi)| format!("{w}x{h}@{ppi:.0}ppi")).collect::<Vec<_>>().join(" ")
+                );
+            }
+            println!("fonts: {}", r.fonts.iter().map(|(f, e)| format!("{f}{}", if *e { "" } else { " (NOT embedded)" })).collect::<Vec<_>>().join(", "));
+            println!("colour spaces: {}", r.color_spaces.iter().cloned().collect::<Vec<_>>().join(", "));
+            if !r.spot_colors.is_empty() {
+                println!("spot colours: {}", r.spot_colors.iter().cloned().collect::<Vec<_>>().join(", "));
+            }
+            println!("transparency: {}", if r.transparency { "yes" } else { "no" });
+            for w in &r.warnings {
+                println!("warning: {w}");
+            }
+        }
+        Cmd::PrintPrep { input, bleed_mm, marks, output } => {
+            let mut b = preflight::set_boxes(&ctx.read(&input)?, &[], None, bleed_mm)?;
+            if marks {
+                b = preflight::add_crop_marks(&b, bleed_mm)?;
+            }
+            write(&output, &b)?;
+        }
+        Cmd::Convert { input, output } => {
+            let b = ctx.read(&input)?;
+            let ext = output.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let title = input.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            match ext.as_str() {
+                "docx" => write(&output, &export::to_docx(&b)?)?,
+                "html" | "htm" => write(&output, export::to_html(&b, &title, true)?.as_bytes())?,
+                "md" => write(&output, export::to_markdown(&b)?.as_bytes())?,
+                "txt" => write(&output, text::extract(&b, &[])?.join("\n\x0c").as_bytes())?,
+                _ => bail!("unsupported output type '.{ext}': use .docx, .html, .md or .txt (images: `folium export`)"),
+            }
+        }
+        Cmd::Index { folder } => {
+            let mut idx = index::Index::open(&folder);
+            let s = idx.update()?;
+            println!("{} PDF(s), {} (re)indexed, {} skipped (encrypted or damaged)", s.files, s.updated, s.skipped);
+        }
+        Cmd::Find { folder, query } => {
+            let idx = index::Index::open(&folder);
+            if idx.is_empty() {
+                bail!("no index in {}: run `folium index {}` first", folder.display(), folder.display());
+            }
+            let hits = idx.search(&query);
+            println!("{} match(es)", hits.len());
+            for h in hits {
+                println!("{} p{}: {}", h.file.display(), h.page + 1, h.snippet);
+            }
+        }
+        Cmd::Batch { inputs, preset, steps, output } => {
+            let text = match (preset, steps) {
+                (Some(p), None) => batch::preset(&p).map(|p| p.steps.to_string()).with_context(|| format!("unknown preset '{p}' (see `folium actions`)"))?,
+                (None, Some(f)) => fs::read_to_string(f)?,
+                _ => bail!("give either --preset or --steps"),
+            };
+            let steps = batch::parse(&text)?;
+            for s in &steps {
+                println!("step: {}", s.describe());
+            }
+            fs::create_dir_all(&output)?;
+            let mut failed = 0;
+            for f in &inputs {
+                let name = f.file_name().context("file name")?;
+                match ctx.read(f).and_then(|b| Ok(batch::run(&b, &steps)?)) {
+                    Ok(out) => write(&output.join(name), &out)?,
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("{}: {e:#}", f.display());
+                    }
+                }
+            }
+            if failed > 0 {
+                bail!("{failed} file(s) failed");
+            }
+        }
+        Cmd::Actions => {
+            println!("steps: sanitize | flatten | remove-comments | compress [quality|lossless] | watermark TEXT |");
+            println!("       number [FORMAT] | rotate DEG | title TEXT | accessibility [LANG] | pdfa | protect PASSWORD\n");
+            for p in batch::presets() {
+                println!("--preset {}  ({}):\n  {}\n", p.id, p.name, p.steps.replace('\n', "\n  "));
             }
         }
     }

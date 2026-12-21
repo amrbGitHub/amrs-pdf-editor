@@ -5,10 +5,21 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
 [dependencies]
 lopdf.workspace = true
 hayro.workspace = true
 image.workspace = true
 thiserror.workspace = true
 similar.workspace = true
+quick-xml = "0.43"
 getrandom = "0.4"
+sha2 = "0.10"
+rsa = { version = "0.9", features = ["sha2"] }
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+p12-keystore = "0.4"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+ocrs = "0.14"
+rten = "0.28"

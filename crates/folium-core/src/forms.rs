@@ -222,3 +222,206 @@ fn text_appearance(doc: &mut Document, widget: ObjectId, value: &str) -> Result<
     w.set("AP", Dictionary::from_iter(vec![("N", Object::Reference(ap))]));
     Ok(())
 }
+
+/// A form field to create ("Prepare a form").
+#[derive(Debug, Clone, PartialEq)]
+pub enum NewField {
+    Text { multiline: bool },
+    Checkbox,
+    Dropdown(Vec<String>),
+    /// An empty signature box, to be signed later with a certificate.
+    Signature,
+}
+
+/// Make sure the catalog has an indirect `/AcroForm`; return its id.
+pub(crate) fn ensure_acroform(doc: &mut Document) -> Result<ObjectId> {
+    let existing = doc.catalog()?.get(b"AcroForm").ok().cloned();
+    let id = match existing {
+        Some(Object::Reference(r)) => r,
+        Some(Object::Dictionary(d)) => doc.add_object(d),
+        _ => doc.add_object(dictionary! { "Fields" => Vec::<Object>::new() }),
+    };
+    doc.catalog_mut()?.set("AcroForm", id);
+    let form = doc.get_dictionary_mut(id)?;
+    if !form.has(b"Fields") {
+        form.set("Fields", Vec::<Object>::new());
+    }
+    if !form.has(b"DA") {
+        form.set("DA", Object::string_literal("/Helv 0 Tf 0 g"));
+    }
+    if !form.has(b"DR") {
+        form.set("DR", dictionary! { "Font" => dictionary! {
+            "Helv" => crate::util::standard_font("Helvetica"),
+            "ZaDb" => dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "ZapfDingbats" },
+        }});
+    }
+    Ok(id)
+}
+
+fn form_xobject(doc: &mut Document, w: f32, h: f32, ops: String) -> ObjectId {
+    let mut s = Stream::new(
+        dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), w.into(), h.into()],
+            "Resources" => dictionary! { "Font" => dictionary! { "Helv" => crate::util::standard_font("Helvetica") } } },
+        ops.into_bytes(),
+    );
+    let _ = s.compress();
+    doc.add_object(s)
+}
+
+/// Add an interactive field at a view-space rectangle.
+pub fn add_field(bytes: &[u8], page: usize, rect: crate::ViewRect, name: &str, kind: NewField) -> Result<Vec<u8>> {
+    let mut doc = load(bytes)?;
+    if collect(&doc).iter().any(|f| f.name == name) {
+        return Err(Error::Other(format!("a field named '{name}' already exists")));
+    }
+    let ids = crate::util::page_ids(&doc);
+    let page_id = *ids.get(page).ok_or(Error::PageOutOfRange(page + 1, ids.len()))?;
+    let r = crate::geometry::PageFrame::of(&doc, page_id).rect_to_user(rect);
+    let (w, h) = (r[2] - r[0], r[3] - r[1]);
+    let border = format!("0.6 0.6 0.6 RG 0.75 w 0.5 0.5 {} {} re S", w - 1.0, h - 1.0);
+    let mut field = dictionary! {
+        "Type" => "Annot", "Subtype" => "Widget", "T" => lopdf::text_string(name),
+        "Rect" => r.iter().map(|v| Object::Real((*v).into())).collect::<Vec<_>>(),
+        "P" => page_id, "F" => 4,
+        "MK" => dictionary! { "BC" => vec![0.6.into(), 0.6.into(), 0.6.into()] },
+        "DA" => Object::string_literal("/Helv 0 Tf 0 g"),
+    };
+    match &kind {
+        NewField::Text { multiline } => {
+            field.set("FT", "Tx");
+            if *multiline {
+                field.set("Ff", 1i64 << 12);
+            }
+            let ap = form_xobject(&mut doc, w, h, border);
+            field.set("AP", dictionary! { "N" => ap });
+        }
+        NewField::Checkbox => {
+            field.set("FT", "Btn");
+            field.set("V", "Off");
+            field.set("AS", "Off");
+            let s = w.min(h);
+            let check = format!("{border} 0 g {} w 1 J 1 j {} {} m {} {} l {} {} l S", s * 0.1, w * 0.2, h * 0.5, w * 0.42, h * 0.25, w * 0.8, h * 0.78);
+            let on = form_xobject(&mut doc, w, h, check);
+            let off = form_xobject(&mut doc, w, h, border.clone());
+            field.set("AP", dictionary! { "N" => dictionary! { "Yes" => on, "Off" => off } });
+            field.set("MK", dictionary! { "BC" => vec![0.6.into(), 0.6.into(), 0.6.into()], "CA" => Object::string_literal("4") });
+        }
+        NewField::Dropdown(options) => {
+            field.set("FT", "Ch");
+            field.set("Ff", 1i64 << 17);
+            field.set("Opt", options.iter().map(|o| lopdf::text_string(o)).collect::<Vec<_>>());
+            let ap = form_xobject(&mut doc, w, h, format!("{border} 0.4 g {} {} m {} {} l {} {} l f", w - 12.0, h * 0.6, w - 4.0, h * 0.6, w - 8.0, h * 0.35));
+            field.set("AP", dictionary! { "N" => ap });
+        }
+        NewField::Signature => {
+            field.set("FT", "Sig");
+            let size = (h * 0.3).clamp(6.0, 10.0);
+            let ap = form_xobject(&mut doc, w, h, format!("{border} 0.5 g BT /Helv {size} Tf 4 4 Td (Sign here) Tj ET"));
+            field.set("AP", dictionary! { "N" => ap });
+        }
+    }
+    let field_id = doc.add_object(field);
+    let mut annots = crate::util::page_annots(&doc, page_id);
+    annots.push(Object::Reference(field_id));
+    doc.get_dictionary_mut(page_id)?.set("Annots", annots);
+    let form = ensure_acroform(&mut doc)?;
+    let form = doc.get_dictionary_mut(form)?;
+    if let Ok(Object::Array(f)) = form.get_mut(b"Fields") {
+        f.push(Object::Reference(field_id));
+    }
+    if matches!(kind, NewField::Signature) {
+        form.set("SigFlags", 1);
+    }
+    save(&mut doc)
+}
+
+/// Remove a field (and its widgets) by name.
+pub fn remove_field(bytes: &[u8], name: &str) -> Result<Vec<u8>> {
+    let mut doc = load(bytes)?;
+    let f = collect(&doc).into_iter().find(|f| f.name == name).ok_or_else(|| Error::Other(format!("no form field named '{name}'")))?;
+    let mut drop = widgets(&doc, f.id);
+    drop.push(f.id);
+    for page in crate::util::page_ids(&doc) {
+        let a = crate::util::page_annots(&doc, page);
+        let keep: Vec<Object> = a.iter().filter(|o| o.as_reference().map(|r| !drop.contains(&r)).unwrap_or(true)).cloned().collect();
+        if keep.len() != a.len() {
+            doc.get_dictionary_mut(page)?.set("Annots", keep);
+        }
+    }
+    for obj in doc.objects.values_mut() {
+        if let Ok(d) = obj.as_dict_mut() {
+            for key in [b"Fields".as_slice(), b"Kids".as_slice()] {
+                if let Ok(Object::Array(arr)) = d.get_mut(key) {
+                    arr.retain(|o| o.as_reference().map(|r| !drop.contains(&r)).unwrap_or(true));
+                }
+            }
+        }
+    }
+    doc.prune_objects();
+    save(&mut doc)
+}
+
+/// Bake form fields (and optionally comments) into the page content so they
+/// can no longer be changed. Hidden annotations are dropped.
+pub fn flatten(bytes: &[u8], include_comments: bool) -> Result<Vec<u8>> {
+    let mut doc = load(bytes)?;
+    for page in crate::util::page_ids(&doc) {
+        let annots = crate::util::page_annots(&doc, page);
+        let mut keep = Vec::new();
+        let mut ops = String::new();
+        for a in annots {
+            let Some(d) = crate::util::deref_dict(&doc, &a) else { continue };
+            let sub = d.get(b"Subtype").and_then(Object::as_name).map(|s| s.to_vec()).unwrap_or_default();
+            let is_widget = sub == b"Widget";
+            let flatten_this = is_widget || (include_comments && !matches!(sub.as_slice(), b"Link" | b"Popup"));
+            if !flatten_this {
+                keep.push(a);
+                continue;
+            }
+            let flags = d.get(b"F").and_then(Object::as_i64).unwrap_or(0);
+            if flags & 2 != 0 {
+                continue; // hidden
+            }
+            let Some(ap) = appearance_of(&doc, &d) else { continue };
+            let rect: Vec<f32> = d.get(b"Rect").and_then(Object::as_array).map(|r| r.iter().filter_map(|o| o.as_float().ok()).collect()).unwrap_or_default();
+            let bbox: Vec<f32> = doc
+                .get_object(ap)
+                .ok()
+                .and_then(|o| o.as_stream().ok())
+                .and_then(|s| s.dict.get(b"BBox").ok())
+                .and_then(|b| b.as_array().ok())
+                .map(|b| b.iter().filter_map(|o| o.as_float().ok()).collect())
+                .unwrap_or_default();
+            if rect.len() != 4 || bbox.len() != 4 {
+                continue;
+            }
+            let (rx0, ry0) = (rect[0].min(rect[2]), rect[1].min(rect[3]));
+            let (rw, rh) = ((rect[2] - rect[0]).abs(), (rect[3] - rect[1]).abs());
+            let (bw, bh) = ((bbox[2] - bbox[0]).abs().max(0.01), (bbox[3] - bbox[1]).abs().max(0.01));
+            let (sx, sy) = (rw / bw, rh / bh);
+            let name = crate::util::add_resource(&mut doc, page, b"XObject", "FoX", Object::Reference(ap))?;
+            ops.push_str(&format!("q {sx} 0 0 {sy} {} {} cm /{name} Do Q\n", rx0 - bbox[0].min(bbox[2]) * sx, ry0 - bbox[1].min(bbox[3]) * sy));
+        }
+        if !ops.is_empty() {
+            crate::util::append_content(&mut doc, page, ops.as_bytes())?;
+        }
+        doc.get_dictionary_mut(page)?.set("Annots", keep);
+    }
+    doc.catalog_mut()?.remove(b"AcroForm");
+    doc.prune_objects();
+    save(&mut doc)
+}
+
+/// The normal appearance stream of an annotation, honouring `/AS`.
+fn appearance_of(doc: &Document, annot: &Dictionary) -> Option<ObjectId> {
+    let ap = crate::util::deref_dict(doc, annot.get(b"AP").ok()?)?;
+    let n = ap.get(b"N").ok()?;
+    match n {
+        Object::Reference(r) if doc.get_object(*r).map(|o| o.as_stream().is_ok()).unwrap_or(false) => Some(*r),
+        other => {
+            let states = crate::util::deref_dict(doc, other)?;
+            let state = annot.get(b"AS").and_then(Object::as_name).ok()?;
+            states.get(state).ok()?.as_reference().ok()
+        }
+    }
+}

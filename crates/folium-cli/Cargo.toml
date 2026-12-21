@@ -11,6 +11,7 @@ name = "folium"
 path = "src/main.rs"
 
 [dependencies]
+image = { workspace = true }
 folium-core = { path = "../folium-core" }
 anyhow.workspace = true
 clap.workspace = true

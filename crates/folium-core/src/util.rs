@@ -210,3 +210,92 @@ pub(crate) fn annot_subtype(doc: &Document, entry: &Object) -> Vec<u8> {
         .map(|s| s.to_vec())
         .unwrap_or_default()
 }
+
+/// Seconds since the Unix epoch.
+pub(crate) fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Civil date-time (UTC) from Unix seconds: (y, m, d, hh, mm, ss).
+pub(crate) fn civil(secs: i64) -> (i64, i64, i64, i64, i64, i64) {
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d, rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// A PDF date string such as `D:20261220143000Z`.
+pub(crate) fn pdf_date(secs: i64) -> String {
+    let (y, m, d, hh, mm, ss) = civil(secs);
+    format!("D:{y:04}{m:02}{d:02}{hh:02}{mm:02}{ss:02}Z")
+}
+
+/// Resolve a dictionary entry that may be an indirect reference.
+pub(crate) fn deref_dict(doc: &Document, obj: &Object) -> Option<Dictionary> {
+    doc.dereference(obj).ok().and_then(|(_, o)| o.as_dict().ok().cloned())
+}
+
+/// Get the catalog's `/Names` dictionary as an owned copy.
+pub(crate) fn names_dict(doc: &Document) -> Dictionary {
+    doc.catalog().ok().and_then(|c| c.get(b"Names").ok()).and_then(|n| deref_dict(doc, n)).unwrap_or_default()
+}
+
+/// Flatten a name tree (`/Names` + `/Kids`) into (key, value) pairs.
+pub(crate) fn name_tree_entries(doc: &Document, node: &Object) -> Vec<(Vec<u8>, Object)> {
+    let mut out = Vec::new();
+    let mut stack = vec![(node.clone(), 0u32)];
+    while let Some((n, depth)) = stack.pop() {
+        if depth > 32 {
+            continue;
+        }
+        let Some(d) = deref_dict(doc, &n) else { continue };
+        if let Ok(arr) = d.get(b"Names").and_then(|a| doc.dereference(a)).and_then(|(_, a)| a.as_array()) {
+            for pair in arr.chunks(2) {
+                if let [k, v] = pair {
+                    if let Ok(k) = doc.dereference(k).and_then(|(_, k)| k.as_str()) {
+                        out.push((k.to_vec(), v.clone()));
+                    }
+                }
+            }
+        }
+        if let Ok(kids) = d.get(b"Kids").and_then(|a| doc.dereference(a)).and_then(|(_, a)| a.as_array()) {
+            for k in kids {
+                stack.push((k.clone(), depth + 1));
+            }
+        }
+    }
+    out
+}
+
+/// Replace a name tree in the catalog's `/Names` with a flat one.
+pub(crate) fn set_name_tree(doc: &mut Document, tree: &[u8], mut entries: Vec<(Vec<u8>, Object)>) -> Result<()> {
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut names = names_dict(doc);
+    if entries.is_empty() {
+        names.remove(tree);
+    } else {
+        let arr: Vec<Object> = entries
+            .into_iter()
+            .flat_map(|(k, v)| [Object::String(k, lopdf::StringFormat::Literal), v])
+            .collect();
+        names.set(tree.to_vec(), Object::Dictionary(dictionary! { "Names" => arr }));
+    }
+    let cat = doc.catalog_mut()?;
+    if names.is_empty() {
+        cat.remove(b"Names");
+    } else {
+        cat.set("Names", Object::Dictionary(names));
+    }
+    Ok(())
+}

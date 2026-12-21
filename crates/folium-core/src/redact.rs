@@ -78,6 +78,13 @@ pub fn redact(bytes: &[u8], redactions: &[Redaction], dpi: f32) -> Result<Vec<u8
     save(&mut doc)
 }
 
+/// Flatten whole pages to images (no black boxes). Used by PDF/A conversion
+/// for pages whose fonts cannot be embedded.
+pub(crate) fn flatten_pages(bytes: &[u8], pages: &[usize], dpi: f32) -> Result<Vec<u8>> {
+    let r: Vec<Redaction> = pages.iter().map(|&page| Redaction { page, rect: ViewRect::new(0.0, 0.0, 0.0, 0.0) }).collect();
+    redact(bytes, &r, dpi)
+}
+
 /// Remove AcroForm fields whose widgets are no longer on any page.
 fn drop_orphan_fields(doc: &mut lopdf::Document) {
     use std::collections::HashSet;

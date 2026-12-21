@@ -18,6 +18,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod panels;
+
 const MAX_RENDERS_PER_FRAME: usize = 2;
 const PAGE_GAP: f32 = 16.0;
 
@@ -37,14 +39,26 @@ enum Tool {
     Privacy,
     Export,
     Compare,
+    Edit,
+    Forms,
+    Certificate,
+    Ocr,
+    Measure,
+    Media,
+    JavaScript,
+    Accessibility,
+    Standards,
+    Print,
+    SearchIndex,
+    Actions,
 }
 
 impl Tool {
-    const ALL: [(Tool, &'static str, &'static str); 14] = [
+    const ALL: &'static [(Tool, &'static str, &'static str)] = &[
         (Tool::Read, "📖", "Read"),
         (Tool::Organize, "🗂", "Organize pages"),
         (Tool::Combine, "➕", "Combine files"),
-        (Tool::Comment, "💬", "Comment"),
+        (Tool::Comment, "💬", "Comment & review"),
         (Tool::FillSign, "✍", "Fill & Sign"),
         (Tool::Stamp, "🔖", "Stamp"),
         (Tool::Redact, "⬛", "Redact"),
@@ -55,6 +69,27 @@ impl Tool {
         (Tool::Privacy, "🛡", "Privacy check"),
         (Tool::Export, "📤", "Export"),
         (Tool::Compare, "⚖", "Compare files"),
+        (Tool::Edit, "✏", "Edit text & links"),
+        (Tool::Forms, "☑", "Prepare a form"),
+        (Tool::Certificate, "🔏", "Certificates"),
+        (Tool::Ocr, "🔎", "Scan & OCR"),
+        (Tool::Measure, "📏", "Measure"),
+        (Tool::Media, "📎", "Rich media"),
+        (Tool::JavaScript, "⚙", "JavaScript"),
+        (Tool::Accessibility, "♿", "Accessibility"),
+        (Tool::Standards, "🏛", "PDF standards"),
+        (Tool::Print, "🖨", "Print production"),
+        (Tool::SearchIndex, "🗃", "Search index"),
+        (Tool::Actions, "▶", "Guided actions"),
+    ];
+
+    const SECTIONS: &'static [(&'static str, &'static [Tool])] = &[
+        ("VIEW", &[Tool::Read, Tool::Compare, Tool::SearchIndex, Tool::Measure]),
+        ("EDIT", &[Tool::Edit, Tool::Organize, Tool::Combine, Tool::Ocr, Tool::Media]),
+        ("REVIEW & SIGN", &[Tool::Comment, Tool::FillSign, Tool::Forms, Tool::Certificate, Tool::Stamp]),
+        ("PROTECT", &[Tool::Redact, Tool::Protect, Tool::Privacy, Tool::JavaScript]),
+        ("OUTPUT", &[Tool::Export, Tool::Compress, Tool::Watermark, Tool::Numbers, Tool::Standards, Tool::Accessibility, Tool::Print]),
+        ("AUTOMATE", &[Tool::Actions]),
     ];
 }
 
@@ -72,11 +107,22 @@ enum Mode {
     PlaceImage,
     Stamp,
     Redact,
+    Retype,
+    Crop,
+    Link,
+    AddField,
+    SignBox,
+    MeasureDistance,
+    MeasureArea,
+    PlaceAttachment,
 }
 
 impl Mode {
     fn is_drag(self) -> bool {
-        matches!(self, Mode::Highlight | Mode::Box | Mode::TextBox | Mode::Redact)
+        matches!(
+            self,
+            Mode::Highlight | Mode::Box | Mode::TextBox | Mode::Redact | Mode::Retype | Mode::Crop | Mode::Link | Mode::AddField | Mode::SignBox | Mode::MeasureDistance | Mode::MeasureArea
+        )
     }
 }
 
@@ -92,7 +138,7 @@ enum Action {
     Edit(String, Box<dyn FnOnce(&[u8]) -> folium_core::Result<Vec<u8>>>),
     ExportCopy(String, Box<dyn FnOnce(&[u8]) -> folium_core::Result<Vec<u8>>>),
     PageClick { page: usize, x: f32, y: f32 },
-    PageDrag { page: usize, rect: ViewRect },
+    PageDrag { page: usize, rect: ViewRect, line: ((f32, f32), (f32, f32)) },
     GoTo(usize),
 }
 
@@ -206,6 +252,7 @@ pub struct App {
     form_values: Vec<(forms::Field, String)>,
     compare_result: Option<text::Comparison>,
     privacy_report: Option<String>,
+    x: panels::Extra,
 }
 
 impl App {
@@ -255,6 +302,7 @@ impl App {
             form_values: Vec::new(),
             compare_result: None,
             privacy_report: None,
+            x: Default::default(),
         };
         if let Some(p) = initial {
             app.open_path(p);
@@ -428,7 +476,11 @@ impl App {
                     }
                 }
                 Action::PageClick { page, x, y } => self.page_click(page, x, y),
-                Action::PageDrag { page, rect } => self.page_drag(page, rect),
+                Action::PageDrag { page, rect, line } => {
+                    if !self.extra_drag(page, rect, line) {
+                        self.page_drag(page, rect);
+                    }
+                }
                 Action::GoTo(p) => {
                     self.current_page = p;
                     self.scroll_to = Some(p);
@@ -501,7 +553,9 @@ impl App {
                 self.edit(format!("Stamped {label}"), Box::new(move |b| overlay::apply(b, &[o])));
             }
             _ => {
-                self.current_page = page;
+                if !self.extra_click(page, x, y) {
+                    self.current_page = page;
+                }
             }
         }
     }
@@ -579,6 +633,10 @@ impl App {
                 if ui.button("Create PDF from images…").clicked() {
                     actions.push(Action::CreateFromImages);
                 }
+                if ui.button("Convert to PDF (Word, Excel, Markdown, text…)…").clicked() {
+                    ui.close();
+                    self.convert_to_pdf();
+                }
                 ui.separator();
                 let has = self.doc.is_some();
                 if ui.add_enabled(has, egui::Button::new("Save  (Ctrl+S)")).clicked() {
@@ -646,21 +704,24 @@ impl App {
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        ui.label(RichText::new("TOOLS").small().weak());
-        ui.add_space(4.0);
-        for (tool, icon, name) in Tool::ALL {
-            let selected = self.tool == tool;
-            let text = RichText::new(format!("{icon}  {name}")).size(14.5);
-            let resp = ui.add_sized([ui.available_width(), 30.0], egui::Button::selectable(selected, text));
-            if resp.clicked() && !selected {
-                self.tool = tool;
-                self.mode = Mode::None;
-                self.privacy_report = None;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for (section, tools) in Tool::SECTIONS {
+                ui.add_space(8.0);
+                ui.label(RichText::new(*section).small().weak());
+                ui.add_space(2.0);
+                for &tool in *tools {
+                    let Some(&(_, icon, name)) = Tool::ALL.iter().find(|t| t.0 == tool) else { continue };
+                    let selected = self.tool == tool;
+                    let text = RichText::new(format!("{icon}  {name}")).size(14.0);
+                    let resp = ui.add_sized([ui.available_width(), 26.0], egui::Button::selectable(selected, text));
+                    if resp.clicked() && !selected {
+                        self.tool = tool;
+                        self.mode = Mode::None;
+                        self.privacy_report = None;
+                    }
+                }
             }
-        }
-        ui.with_layout(egui::Layout::bottom_up(Align::Min), |ui| {
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             ui.label(RichText::new("100% offline · open source").small().weak());
         });
     }
@@ -748,6 +809,7 @@ impl App {
                 if ui.button("🗑 Remove all comments").clicked() {
                     actions.push(Action::Edit("Removed all comments".into(), Box::new(annotate::remove_all)));
                 }
+                self.review_section(ui, actions, &bytes);
             }
             Tool::FillSign => self.fill_sign_panel(ui, actions),
             Tool::Stamp => {
@@ -943,6 +1005,7 @@ impl App {
                         }
                     }
                 }
+                self.export_more(ui, &bytes);
             }
             Tool::Compare => {
                 ui.label("Compare the text of this document with another version.");
@@ -970,7 +1033,20 @@ impl App {
                         }
                     }
                 }
+                self.visual_compare(ui, &bytes);
             }
+            Tool::Edit => self.edit_panel(ui, actions, &bytes),
+            Tool::Forms => self.forms_panel(ui, actions),
+            Tool::Certificate => self.certificate_panel(ui, actions, &bytes),
+            Tool::Ocr => self.ocr_panel(ui),
+            Tool::Measure => self.measure_panel(ui, actions),
+            Tool::Media => self.media_panel(ui, actions, &bytes),
+            Tool::JavaScript => self.javascript_panel(ui, actions, &bytes),
+            Tool::Accessibility => self.accessibility_panel(ui, actions, &bytes),
+            Tool::Standards => self.standards_panel(ui, actions, &bytes),
+            Tool::Print => self.print_panel(ui, actions, &bytes),
+            Tool::SearchIndex => self.index_panel(ui, actions),
+            Tool::Actions => self.actions_panel(ui, actions),
         });
     }
 
@@ -1175,7 +1251,7 @@ impl App {
         ui.add_enabled_ui(!self.signature.is_empty(), |ui| self.mode_button(ui, Mode::PlaceSignature, "Place drawn signature"));
         ui.add_enabled_ui(self.signature_image.is_some(), |ui| self.mode_button(ui, Mode::PlaceImage, "Place image"));
         ui.add_space(6.0);
-        ui.label(RichText::new("Signatures are drawn onto the page as vector ink. This is a visual signature, not a cryptographic certificate signature.").weak().small());
+        ui.label(RichText::new("Signatures are drawn onto the page as vector ink. For a cryptographic signature with a digital ID, use Certificates.").weak().small());
     }
 
     fn signature_window(&mut self, ctx: &egui::Context) {
@@ -1280,17 +1356,26 @@ impl App {
                         }
                         if let (Some((pi, start)), Some(cur)) = (self.drag_start, resp.interact_pointer_pos()) {
                             if pi == i && resp.dragged() {
-                                let r = Rect::from_two_pos(start, cur).intersect(rect);
-                                let fill = if mode == Mode::Redact { Color32::from_black_alpha(140) } else { Color32::from_rgba_unmultiplied(80, 160, 255, 50) };
-                                ui.painter().rect_filled(r, 0.0, fill);
-                                ui.painter().rect_stroke(r, 0.0, Stroke::new(1.5, Color32::from_rgb(220, 60, 60)), egui::StrokeKind::Inside);
+                                let cur = rect.clamp(cur);
+                                if mode == Mode::MeasureDistance {
+                                    ui.painter().line_segment([start, cur], Stroke::new(2.0, Color32::from_rgb(230, 80, 20)));
+                                    let (a, b) = (to_view(start), to_view(cur));
+                                    let d = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt() * 25.4 / 72.0 * self.x.measure_ratio;
+                                    ui.painter().text(cur + Vec2::new(10.0, -10.0), egui::Align2::LEFT_BOTTOM, format!("{d:.2} {}", self.x.measure_unit), egui::FontId::proportional(13.0), Color32::from_rgb(230, 80, 20));
+                                } else {
+                                    let r = Rect::from_two_pos(start, cur).intersect(rect);
+                                    let fill = if mode == Mode::Redact { Color32::from_black_alpha(140) } else { Color32::from_rgba_unmultiplied(80, 160, 255, 50) };
+                                    ui.painter().rect_filled(r, 0.0, fill);
+                                    ui.painter().rect_stroke(r, 0.0, Stroke::new(1.5, Color32::from_rgb(220, 60, 60)), egui::StrokeKind::Inside);
+                                }
                             }
                             if pi == i && resp.drag_stopped() {
                                 let (ax, ay) = to_view(start);
                                 let (bx, by) = to_view(cur);
                                 let (w, h) = doc.sizes[i];
-                                let r = ViewRect::from_corners(ax.clamp(0.0, w), ay.clamp(0.0, h), bx.clamp(0.0, w), by.clamp(0.0, h));
-                                actions.push(Action::PageDrag { page: i, rect: r });
+                                let (ax, ay, bx, by) = (ax.clamp(0.0, w), ay.clamp(0.0, h), bx.clamp(0.0, w), by.clamp(0.0, h));
+                                let r = ViewRect::from_corners(ax, ay, bx, by);
+                                actions.push(Action::PageDrag { page: i, rect: r, line: ((ax, ay), (bx, by)) });
                                 self.drag_start = None;
                             }
                         }
@@ -1309,6 +1394,7 @@ impl App {
                         ui.painter().rect_filled(rr, 0.0, Color32::from_black_alpha(170));
                         ui.painter().rect_stroke(rr, 0.0, Stroke::new(2.0, Color32::from_rgb(230, 50, 50)), egui::StrokeKind::Inside);
                     }
+                    panels::draw_measurements(&self.x, ui.painter(), rect.min, zoom, i);
                     // Search highlights (page-level marker).
                     if self.search_hits.iter().any(|h| h.page == i) {
                         ui.painter().circle_filled(rect.right_top() + Vec2::new(-12.0, 12.0), 6.0, Color32::from_rgb(255, 200, 0));
@@ -1427,6 +1513,7 @@ impl eframe::App for App {
                 }
             });
 
+        self.poll_jobs(&ctx);
         self.signature_window(&ctx);
         self.password_dialog(&ctx);
         self.error_dialog(&ctx);

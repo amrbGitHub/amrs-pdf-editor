@@ -144,6 +144,23 @@ impl PageFrame {
         }
     }
 
+    /// Convert a user-space point to view space (inverse of [`Self::to_user`]).
+    pub fn to_view(&self, x: f32, y: f32) -> (f32, f32) {
+        match self.rotation {
+            90 => (y - self.y0, x - self.x0),
+            180 => (self.x1 - x, y - self.y0),
+            270 => (self.y1 - y, self.x1 - x),
+            _ => (x - self.x0, self.y1 - y),
+        }
+    }
+
+    /// View rect covering a user-space rect `[llx, lly, urx, ury]`.
+    pub fn rect_to_view(&self, r: [f32; 4]) -> ViewRect {
+        let a = self.to_view(r[0], r[1]);
+        let b = self.to_view(r[2], r[3]);
+        ViewRect::from_corners(a.0, a.1, b.0, b.1)
+    }
+
     /// Bounding box `[llx, lly, urx, ury]` in user space of a view rect.
     pub fn rect_to_user(&self, r: ViewRect) -> [f32; 4] {
         let a = self.to_user(r.x, r.y);
@@ -222,6 +239,15 @@ mod tests {
         assert_eq!(frame(90).view_width(), 800.0);
         assert_eq!(frame(180).to_user(0.0, 0.0), (600.0, 0.0));
         assert_eq!(frame(270).to_user(0.0, 0.0), (600.0, 800.0));
+    }
+
+    #[test]
+    fn view_user_roundtrip() {
+        for rot in [0, 90, 180, 270] {
+            let f = frame(rot);
+            let (x, y) = f.to_user(12.0, 34.0);
+            assert_eq!(f.to_view(x, y), (12.0, 34.0), "rotation {rot}");
+        }
     }
 
     #[test]

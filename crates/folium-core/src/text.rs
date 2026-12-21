@@ -76,3 +76,37 @@ pub fn compare(a: &[u8], b: &[u8]) -> Result<Comparison> {
     let unified = diff.unified_diff().context_radius(2).header("original", "modified").to_string();
     Ok(Comparison { pages_a: ta.len(), pages_b: tb.len(), inserted_lines: ins, deleted_lines: del, diff: unified })
 }
+
+/// Visual comparison of one page from each document.
+pub struct VisualDiff {
+    /// Page B, faded, with changed pixels painted red.
+    pub image: crate::render::RgbaImage,
+    /// Fraction of pixels that differ (0.0 - 1.0).
+    pub changed: f32,
+}
+
+/// Render page `pa` of `a` and page `pb` of `b` and highlight differences.
+pub fn visual_compare(a: &[u8], pa: usize, b: &[u8], pb: usize, dpi: f32) -> Result<VisualDiff> {
+    let ra = crate::render::Renderer::new(a.to_vec())?.render(pa, dpi / 72.0)?;
+    let rb = crate::render::Renderer::new(b.to_vec())?.render(pb, dpi / 72.0)?;
+    let (w, h) = (rb.width, rb.height);
+    let mut out = rb.pixels.clone();
+    let mut changed = 0usize;
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let pa_px = if x < ra.width && y < ra.height { &ra.pixels[((y * ra.width + x) * 4) as usize..][..3] } else { &[255, 255, 255][..] };
+            let pb_px = &rb.pixels[i..i + 3];
+            let diff = pa_px.iter().zip(pb_px).map(|(p, q)| (*p as i32 - *q as i32).abs()).max().unwrap_or(0);
+            if diff > 40 {
+                changed += 1;
+                out[i..i + 3].copy_from_slice(&[230, 30, 30]);
+            } else {
+                for c in 0..3 {
+                    out[i + c] = 255 - (255 - out[i + c]) / 3;
+                }
+            }
+        }
+    }
+    Ok(VisualDiff { image: crate::render::RgbaImage { width: w, height: h, pixels: out }, changed: changed as f32 / (w * h).max(1) as f32 })
+}
