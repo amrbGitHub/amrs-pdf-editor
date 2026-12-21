@@ -19,6 +19,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod fill;
 mod panels;
 
 const MAX_RENDERS_PER_FRAME: usize = 2;
@@ -255,6 +256,7 @@ pub struct App {
     search: String,
     search_hits: Vec<text::Hit>,
     form_values: Vec<(forms::Field, String)>,
+    form_type: forms::FormType,
     compare_result: Option<text::Comparison>,
     privacy_report: Option<String>,
     x: panels::Extra,
@@ -308,6 +310,7 @@ impl App {
             search: String::new(),
             search_hits: Vec::new(),
             form_values: Vec::new(),
+            form_type: forms::FormType::None,
             compare_result: None,
             privacy_report: None,
             x: Default::default(),
@@ -397,6 +400,18 @@ impl App {
         self.error = Some(msg);
     }
 
+    /// Form values typed in but not yet written into the document.
+    fn changed_form_values(&self) -> Vec<(String, String)> {
+        self.form_values.iter().filter(|(f, v)| &f.value != v && fill::fillable(f)).map(|(f, v)| (f.name.clone(), v.clone())).collect()
+    }
+
+    fn apply_form_values(&mut self) {
+        let values = self.changed_form_values();
+        if !values.is_empty() {
+            self.edit(format!("Filled {} field(s)", values.len()), Box::new(move |b| forms::fill(b, &values)));
+        }
+    }
+
     fn edit(&mut self, label: String, f: Box<dyn FnOnce(&[u8]) -> amrpdf_core::Result<Vec<u8>>>) {
         let Some(doc) = &mut self.doc else { return };
         match f(&doc.bytes) {
@@ -433,6 +448,7 @@ impl App {
         let Some(doc) = &self.doc else { return };
         let n = doc.sizes.len();
         self.selection.retain(|&p| p < n);
+        self.form_type = forms::form_type(&doc.bytes).unwrap_or(forms::FormType::None);
         self.form_values = forms::list(&doc.bytes)
             .unwrap_or_default()
             .into_iter()
@@ -450,8 +466,14 @@ impl App {
             match a {
                 Action::Open => self.open_dialog(),
                 Action::OpenPath(p) => self.open_path(p),
-                Action::Save => self.save(false),
-                Action::SaveAs => self.save(true),
+                Action::Save => {
+                    self.apply_form_values();
+                    self.save(false)
+                }
+                Action::SaveAs => {
+                    self.apply_form_values();
+                    self.save(true)
+                }
                 Action::Close => {
                     self.doc = None;
                     self.redactions.clear();
@@ -1309,40 +1331,56 @@ impl App {
     }
 
     fn fill_sign_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-        if !self.form_values.is_empty() {
-            ui.label(RichText::new("Form fields").strong());
-            egui::Grid::new("fields").num_columns(2).striped(true).show(ui, |ui| {
-                for (f, v) in &mut self.form_values {
-                    ui.label(truncate(&f.name, 28));
-                    match f.kind {
-                        forms::FieldKind::Checkbox | forms::FieldKind::Radio | forms::FieldKind::Choice if !f.options.is_empty() => {
-                            egui::ComboBox::from_id_salt(&f.name).selected_text(v.clone()).show_ui(ui, |ui| {
-                                for o in &f.options {
-                                    ui.selectable_value(v, o.clone(), o);
-                                }
-                            });
-                        }
-                        forms::FieldKind::Text | forms::FieldKind::Choice => {
-                            ui.add_enabled(!f.read_only, egui::TextEdit::singleline(v));
-                        }
-                        _ => {
-                            ui.label(RichText::new(format!("{:?}", f.kind)).weak());
-                        }
+        let p = theme::pal(ui);
+        match self.form_type {
+            forms::FormType::XfaOnly => {
+                theme::note_box(ui, |ui| {
+                    ui.label(RichText::new("Adobe-only form").font(theme::semibold(15.0)));
+                    ui.label(
+                        "This form is built in Adobe's XFA format. Its fields only exist inside Adobe Reader, so they can't be filled in here. \
+                         You can still type onto the page with \"Add text anywhere\" below, but offices that use this form usually expect it filled in Adobe Reader.",
+                    );
+                });
+                ui.add_space(10.0);
+            }
+            forms::FormType::Hybrid => {
+                ui.label(RichText::new("This form also has an Adobe-only (XFA) copy. It's removed when your answers are written in, so they show in every PDF reader.").small().color(p.weak));
+                ui.add_space(6.0);
+            }
+            _ => {}
+        }
+        let fillable: Vec<usize> = (0..self.form_values.len()).filter(|&i| fill::fillable(&self.form_values[i].0)).collect();
+        if !fillable.is_empty() {
+            ui.label(RichText::new(format!("Form fields ({})", fillable.len())).font(theme::semibold(15.0)));
+            ui.label(RichText::new("Click a field on the page and type. Tab moves to the next field. Answers are written in when you apply or save.").small().color(p.weak));
+            ui.add_space(6.0);
+            let changed = self.changed_form_values().len();
+            let label = match changed {
+                0 => "No changes yet".to_string(),
+                1 => "Apply 1 change".to_string(),
+                n => format!("Apply {n} changes"),
+            };
+            if ui.add_enabled_ui(changed > 0, |ui| theme::primary(ui, &label)).inner.clicked() {
+                self.apply_form_values();
+            }
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().id_salt("field-list").max_height(320.0).show(ui, |ui| {
+                for &i in &fillable {
+                    let (f, v) = &self.form_values[i];
+                    let shown = match f.kind {
+                        forms::FieldKind::Checkbox | forms::FieldKind::Radio => if v.is_empty() || v == "Off" { "—".to_string() } else { "✓ ".to_string() + v },
+                        _ if v.is_empty() => "—".to_string(),
+                        _ => truncate(v, 30),
+                    };
+                    let page = f.widgets.first().map(|w| w.page);
+                    let resp = ui
+                        .add(egui::Button::new(RichText::new(format!("{}\n{}", truncate(&f.label, 40), shown)).small()).frame(false).wrap())
+                        .on_hover_text(format!("{}\n{}", f.label, f.name));
+                    if let (true, Some(pg)) = (resp.clicked(), page) {
+                        actions.push(Action::GoTo(pg));
                     }
-                    ui.end_row();
                 }
             });
-            if ui.button("✓ Apply form values").clicked() {
-                let values: Vec<(String, String)> = self
-                    .form_values
-                    .iter()
-                    .filter(|(f, v)| &f.value != v && !matches!(f.kind, forms::FieldKind::Signature | forms::FieldKind::PushButton | forms::FieldKind::Unknown))
-                    .map(|(f, v)| (f.name.clone(), v.clone()))
-                    .collect();
-                if !values.is_empty() {
-                    actions.push(Action::Edit(format!("Filled {} field(s)", values.len()), Box::new(move |b| forms::fill(b, &values))));
-                }
-            }
             ui.separator();
         }
         ui.label(RichText::new("Add text anywhere").strong());
@@ -1438,6 +1476,7 @@ impl App {
             }
         }
         let zoom = self.zoom;
+        let fill_forms = self.tool == Tool::FillSign && mode == Mode::None;
         let Some(doc) = &mut self.doc else { return };
         let mut renders = 0;
         let mut first_visible = None;
@@ -1528,6 +1567,20 @@ impl App {
                         ui.painter().rect_stroke(rr.expand(2.0), 2, Stroke::new(3.0, theme::PINK), egui::StrokeKind::Outside);
                     }
                     panels::draw_measurements(&self.x, ui.painter(), rect.min, zoom, i);
+                    // Fill & Sign: editable form fields right on the page.
+                    if fill_forms {
+                        for (fi, (f, v)) in self.form_values.iter_mut().enumerate() {
+                            if !fill::fillable(f) {
+                                continue;
+                            }
+                            for (wi, w) in f.widgets.iter().enumerate().filter(|(_, w)| w.page == i) {
+                                let r = Rect::from_min_size(rect.min + Vec2::new(w.rect.x, w.rect.y) * zoom, Vec2::new(w.rect.w, w.rect.h) * zoom);
+                                if ui.is_rect_visible(r) {
+                                    fill::widget(ui, r, zoom, f, w, v, egui::Id::unique(("form-field", fi, wi)));
+                                }
+                            }
+                        }
+                    }
                     // Search highlights (page-level marker).
                     if self.search_hits.iter().any(|h| h.page == i) {
                         ui.painter().circle_filled(rect.right_top() + Vec2::new(-12.0, 12.0), 6.0, Color32::from_rgb(255, 200, 0));

@@ -5,6 +5,7 @@
 use crate::util::pdf_string;
 use crate::{load, save, Error, Result};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldKind {
@@ -17,16 +18,97 @@ pub enum FieldKind {
     Unknown,
 }
 
+/// One place a field appears on a page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Widget {
+    /// Zero-based page index.
+    pub page: usize,
+    /// Position on the page, in view space (points, origin top-left).
+    pub rect: crate::ViewRect,
+    /// For checkboxes and radio buttons: the value this box stands for.
+    pub on: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Field {
     /// Fully qualified name (`parent.child`).
     pub name: String,
+    /// A readable label: the form's own tooltip text if it has one,
+    /// otherwise a cleaned-up version of the name.
+    pub label: String,
     pub kind: FieldKind,
     pub value: String,
     /// Allowed values for checkboxes, radios and choice fields.
     pub options: Vec<String>,
     pub read_only: bool,
+    /// Text field that wraps onto several lines.
+    pub multiline: bool,
+    /// Maximum number of characters, if the form sets one.
+    pub max_len: Option<usize>,
+    /// Text field split into this many equal boxes, one character each.
+    pub comb: Option<usize>,
+    /// Font size the form asks for; 0 means "fit to the box".
+    pub font_size: f32,
+    /// Where the field is drawn.
+    pub widgets: Vec<Widget>,
     id: ObjectId,
+}
+
+/// How a document's form is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormType {
+    /// No form fields.
+    None,
+    /// A standard fillable PDF form.
+    AcroForm,
+    /// Standard fields plus an Adobe XFA copy of the form. Filling works;
+    /// the XFA copy is removed so every viewer shows the filled values.
+    Hybrid,
+    /// An Adobe-only XFA form (e.g. many Canadian IRCC forms): the fields
+    /// only exist inside Adobe Reader, so they cannot be filled here.
+    XfaOnly,
+}
+
+/// Work out how the document's form is built.
+pub fn form_type(bytes: &[u8]) -> Result<FormType> {
+    let doc = load(bytes)?;
+    let has_xfa = acroform(&doc).is_some_and(|f| f.has(b"XFA"));
+    let needs_rendering = doc.catalog().ok().and_then(|c| c.get(b"NeedsRendering").ok()).and_then(|o| o.as_bool().ok()).unwrap_or(false);
+    let fields = collect(&doc);
+    Ok(match (has_xfa, fields.is_empty()) {
+        (true, true) => FormType::XfaOnly,
+        (_, false) if needs_rendering => FormType::XfaOnly,
+        (true, false) => FormType::Hybrid,
+        (false, false) => FormType::AcroForm,
+        (false, true) => FormType::None,
+    })
+}
+
+fn acroform(doc: &Document) -> Option<&Dictionary> {
+    let f = doc.catalog().ok()?.get(b"AcroForm").ok()?;
+    doc.dereference(f).ok()?.1.as_dict().ok()
+}
+
+/// Map each annotation object to the index of the page it is on.
+fn annot_pages(doc: &Document) -> HashMap<ObjectId, usize> {
+    let mut map = HashMap::new();
+    for (i, page) in crate::util::page_ids(doc).into_iter().enumerate() {
+        for a in crate::util::page_annots(doc, page) {
+            if let Ok(id) = a.as_reference() {
+                map.entry(id).or_insert(i);
+            }
+        }
+    }
+    map
+}
+
+fn tidy_name(name: &str) -> String {
+    let last = name.rsplit('.').next().unwrap_or(name);
+    let last = match last.find('[') {
+        Some(i) if last.ends_with(']') => &last[..i],
+        _ => last,
+    };
+    last.replace(['_', '#'], " ").trim().to_string()
 }
 
 fn text_of(o: &Object) -> String {
@@ -49,15 +131,31 @@ fn collect(doc: &Document) -> Vec<Field> {
     };
     let Ok(form) = form.1.as_dict() else { return out };
     let fields = form.get(b"Fields").and_then(|f| doc.dereference(f)).and_then(|(_, f)| f.as_array().cloned()).unwrap_or_default();
+    let ctx = Walk { pages: annot_pages(doc), page_ids: crate::util::page_ids(doc) };
     for f in fields {
         if let Ok(id) = f.as_reference() {
-            walk(doc, id, String::new(), None, 0, &mut out);
+            walk(doc, &ctx, id, String::new(), Inherited::default(), 0, &mut out);
         }
     }
     out
 }
 
-fn walk(doc: &Document, id: ObjectId, prefix: String, ft: Option<Vec<u8>>, depth: u32, out: &mut Vec<Field>) {
+struct Walk {
+    pages: HashMap<ObjectId, usize>,
+    page_ids: Vec<ObjectId>,
+}
+
+/// Field attributes that children inherit from their parents.
+#[derive(Clone, Default)]
+struct Inherited {
+    ft: Option<Vec<u8>>,
+    flags: Option<i64>,
+    max_len: Option<i64>,
+    da: Option<String>,
+    v: Option<Object>,
+}
+
+fn walk(doc: &Document, ctx: &Walk, id: ObjectId, prefix: String, inh: Inherited, depth: u32, out: &mut Vec<Field>) {
     if depth > 32 {
         return;
     }
@@ -67,7 +165,14 @@ fn walk(doc: &Document, id: ObjectId, prefix: String, ft: Option<Vec<u8>>, depth
         Some(t) => format!("{prefix}.{t}"),
         None => prefix.clone(),
     };
-    let ft = d.get(b"FT").and_then(Object::as_name).map(|n| n.to_vec()).ok().or(ft);
+    let inh = Inherited {
+        ft: d.get(b"FT").and_then(Object::as_name).map(|n| n.to_vec()).ok().or(inh.ft),
+        flags: d.get(b"Ff").and_then(Object::as_i64).ok().or(inh.flags),
+        max_len: d.get(b"MaxLen").and_then(Object::as_i64).ok().or(inh.max_len),
+        da: d.get(b"DA").ok().map(text_of).or(inh.da),
+        v: d.get(b"V").ok().cloned().or(inh.v),
+    };
+    let ft = inh.ft.clone();
     // Kids that have their own /T are sub-fields; kids without are widgets.
     let kids: Vec<ObjectId> = d
         .get(b"Kids")
@@ -77,11 +182,11 @@ fn walk(doc: &Document, id: ObjectId, prefix: String, ft: Option<Vec<u8>>, depth
     let sub: Vec<ObjectId> = kids.iter().copied().filter(|k| doc.get_dictionary(*k).map(|kd| kd.has(b"T")).unwrap_or(false)).collect();
     if !sub.is_empty() {
         for k in sub {
-            walk(doc, k, name.clone(), ft.clone(), depth + 1, out);
+            walk(doc, ctx, k, name.clone(), inh.clone(), depth + 1, out);
         }
         return;
     }
-    let flags = d.get(b"Ff").and_then(Object::as_i64).unwrap_or(0);
+    let flags = inh.flags.unwrap_or(0);
     let kind = match ft.as_deref() {
         Some(b"Tx") => FieldKind::Text,
         Some(b"Btn") if flags & (1 << 16) != 0 => FieldKind::PushButton,
@@ -109,12 +214,35 @@ fn walk(doc: &Document, id: ObjectId, prefix: String, ft: Option<Vec<u8>>, depth
             }
         }
     }
+    let widget_ids = if kids.is_empty() { vec![id] } else { kids.clone() };
+    let mut widgets = Vec::new();
+    for w in widget_ids {
+        let Ok(wd) = doc.get_dictionary(w) else { continue };
+        let Some(&page) = ctx.pages.get(&w) else { continue };
+        let r: Vec<f32> = wd.get(b"Rect").and_then(Object::as_array).map(|a| a.iter().filter_map(|o| o.as_float().ok()).collect()).unwrap_or_default();
+        if r.len() != 4 {
+            continue;
+        }
+        let frame = crate::geometry::PageFrame::of(doc, ctx.page_ids[page]);
+        let rect = frame.rect_to_view([r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])]);
+        let on = matches!(kind, FieldKind::Checkbox | FieldKind::Radio).then(|| on_states(doc, w).into_iter().next()).flatten();
+        widgets.push(Widget { page, rect, on });
+    }
+    let max_len = inh.max_len.filter(|n| *n > 0).map(|n| n as usize);
+    let label = d.get(b"TU").ok().map(text_of).filter(|t| !t.trim().is_empty()).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_else(|| tidy_name(&name));
+    let font_size = inh.da.as_deref().map(da_font_size).unwrap_or(0.0);
     out.push(Field {
-        name,
-        kind,
-        value: d.get(b"V").map(text_of).unwrap_or_default(),
+        label,
+        value: inh.v.as_ref().map(text_of).unwrap_or_default(),
         options,
         read_only: flags & 1 != 0,
+        multiline: kind == FieldKind::Text && flags & (1 << 12) != 0,
+        max_len,
+        comb: max_len.filter(|_| kind == FieldKind::Text && flags & (1 << 24) != 0),
+        font_size,
+        widgets,
+        name,
+        kind,
         id,
     });
 }
@@ -151,9 +279,13 @@ pub fn fill(bytes: &[u8], values: &[(String, String)]) -> Result<Vec<u8>> {
                 }
             }
             FieldKind::Text | FieldKind::Choice => {
-                doc.get_dictionary_mut(f.id)?.set("V", Object::string_literal(value.as_str()));
+                let value: String = match f.max_len {
+                    Some(n) => value.chars().take(n).collect(),
+                    None => value.clone(),
+                };
+                doc.get_dictionary_mut(f.id)?.set("V", lopdf::text_string(&value));
                 for w in widgets(&doc, f.id) {
-                    text_appearance(&mut doc, w, value)?;
+                    text_appearance(&mut doc, w, f, &value)?;
                 }
             }
             _ => return Err(Error::Other(format!("field '{name}' cannot be filled with text"))),
@@ -161,15 +293,23 @@ pub fn fill(bytes: &[u8], values: &[(String, String)]) -> Result<Vec<u8>> {
     }
     if let Ok(form) = doc.catalog().and_then(|c| c.get(b"AcroForm")).cloned() {
         match form {
-            Object::Reference(r) => doc.get_dictionary_mut(r)?.set("NeedAppearances", true),
+            // Drop any Adobe XFA copy of the form: Adobe Reader would show
+            // its (empty) data instead of the values filled in here.
+            Object::Reference(r) => {
+                let d = doc.get_dictionary_mut(r)?;
+                d.set("NeedAppearances", true);
+                d.remove(b"XFA");
+            }
             Object::Dictionary(_) => {
                 if let Ok(Object::Dictionary(d)) = doc.catalog_mut()?.get_mut(b"AcroForm") {
                     d.set("NeedAppearances", true);
+                    d.remove(b"XFA");
                 }
             }
             _ => {}
         }
     }
+    doc.catalog_mut()?.remove(b"NeedsRendering");
     save(&mut doc)
 }
 
@@ -181,7 +321,41 @@ fn widgets(doc: &Document, field: ObjectId) -> Vec<ObjectId> {
     }
 }
 
-fn text_appearance(doc: &mut Document, widget: ObjectId, value: &str) -> Result<()> {
+/// The font size a `/DA` string asks for (`/Helv 10 Tf 0 g` → 10).
+fn da_font_size(da: &str) -> f32 {
+    da.split_whitespace().collect::<Vec<_>>().windows(2).find(|p| p[1] == "Tf").and_then(|p| p[0].parse::<f32>().ok()).unwrap_or(0.0)
+}
+
+/// Break `text` into lines no wider than `width` at font `size`.
+pub(crate) fn wrap(text: &str, width: f32, size: f32) -> Vec<String> {
+    let fits = |s: &str| crate::util::approx_text_width(s, size) <= width;
+    let mut lines = Vec::new();
+    for para in text.split('\n') {
+        let mut line = String::new();
+        for word in para.split(' ') {
+            let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            if fits(&candidate) {
+                line = candidate;
+                continue;
+            }
+            if !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+            }
+            // A single word longer than the line: break it by characters.
+            for c in word.chars() {
+                line.push(c);
+                if !fits(&line) && line.chars().count() > 1 {
+                    line.pop();
+                    lines.push(std::mem::replace(&mut line, c.to_string()));
+                }
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+fn text_appearance(doc: &mut Document, widget: ObjectId, field: &Field, value: &str) -> Result<()> {
     let w = doc.get_dictionary(widget)?;
     let rect: Vec<f32> = w
         .get(b"Rect")
@@ -192,22 +366,73 @@ fn text_appearance(doc: &mut Document, widget: ObjectId, value: &str) -> Result<
         return Ok(());
     }
     let (bw, bh) = ((rect[2] - rect[0]).abs(), (rect[3] - rect[1]).abs());
-    let da = w.get(b"DA").ok().map(text_of).unwrap_or_default();
-    let requested = da
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .windows(2)
-        .find(|p| p[1] == "Tf")
-        .and_then(|p| p[0].parse::<f32>().ok())
-        .unwrap_or(0.0);
-    let size = if requested > 0.0 { requested } else { (bh * 0.65).clamp(4.0, 12.0) };
-    let baseline = ((bh - size) / 2.0 + size * 0.22).max(1.0);
-    let ops = format!(
-        "/Tx BMC q 1 1 {} {} re W n BT /Helv {size} Tf 0 g 2 {baseline} Td {} Tj ET Q EMC",
-        bw - 2.0,
-        bh - 2.0,
-        pdf_string(value)
-    );
+    let requested = w.get(b"DA").ok().map(|d| da_font_size(&text_of(d))).unwrap_or(field.font_size);
+    let quad = w.get(b"Q").and_then(Object::as_i64).ok().or_else(|| doc.get_dictionary(field.id).ok()?.get(b"Q").ok()?.as_i64().ok()).unwrap_or(0);
+    let width = crate::util::approx_text_width;
+    let place = |line: &str, size: f32, avail: f32| match quad {
+        1 => ((avail - width(line, size)) / 2.0).max(0.0) + 2.0,
+        2 => (avail - width(line, size)).max(0.0) + 2.0,
+        _ => 2.0,
+    };
+    let show = |x: f32, y: f32, size: f32, text: &str| format!("BT /Helv {size} Tf 0 g {x} {y} Td {} Tj ET\n", pdf_string(text));
+    // Keep the box's own background and border colours (`/MK`).
+    let mk = w.get(b"MK").ok().and_then(|m| doc.dereference(m).ok()).and_then(|(_, m)| m.as_dict().ok());
+    let colour = |key: &[u8]| -> Option<String> {
+        let c: Vec<f32> = mk?.get(key).ok()?.as_array().ok()?.iter().filter_map(|o| o.as_float().ok()).collect();
+        match c.len() {
+            1 => Some(format!("{} g", c[0])),
+            3 => Some(format!("{} {} {} rg", c[0], c[1], c[2])),
+            4 => Some(format!("{} {} {} {} k", c[0], c[1], c[2], c[3])),
+            _ => None,
+        }
+    };
+    let mut frame = String::new();
+    if let Some(bg) = colour(b"BG") {
+        frame += &format!("{bg} 0 0 {bw} {bh} re f\n");
+    }
+    if let Some(bc) = colour(b"BC") {
+        // Stroke colours use the upper-case operator.
+        let bc = bc.replace(" rg", " RG").replace(" g", " G").replace(" k", " K");
+        frame += &format!("{bc} 0.75 w 0.5 0.5 {} {} re S\n", bw - 1.0, bh - 1.0);
+    }
+    let mut body = String::new();
+    if let Some(n) = field.comb.filter(|n| *n > 0) {
+        // One character centred in each of `n` equal boxes.
+        let cell = bw / n as f32;
+        let size = if requested > 0.0 { requested } else { (bh * 0.65).min(cell * 1.2).clamp(4.0, 12.0) };
+        let baseline = ((bh - size) / 2.0 + size * 0.22).max(1.0);
+        for (i, c) in value.chars().take(n).enumerate() {
+            let s = c.to_string();
+            body += &show(cell * i as f32 + (cell - width(&s, size)) / 2.0, baseline, size, &s);
+        }
+    } else if field.multiline {
+        // Wrap onto lines; when the form leaves the size to us, shrink
+        // the text until it all fits.
+        let avail = bw - 4.0;
+        let mut size = if requested > 0.0 { requested } else { 10.0 };
+        let mut lines = wrap(value, avail, size);
+        while requested <= 0.0 && size > 6.0 && lines.len() as f32 * size * 1.15 > bh - 4.0 {
+            size -= 0.5;
+            lines = wrap(value, avail, size);
+        }
+        let mut y = bh - 2.0 - size;
+        for line in &lines {
+            if y < -size * 0.3 {
+                break;
+            }
+            body += &show(place(line, size, avail), y, size, line);
+            y -= size * 1.15;
+        }
+    } else {
+        let avail = bw - 4.0;
+        let mut size = if requested > 0.0 { requested } else { (bh * 0.65).clamp(4.0, 12.0) };
+        while requested <= 0.0 && size > 5.0 && width(value, size) > avail {
+            size -= 0.5;
+        }
+        let baseline = ((bh - size) / 2.0 + size * 0.22).max(1.0);
+        body += &show(place(value, size, avail), baseline, size, value);
+    }
+    let ops = format!("{frame}/Tx BMC q 1 1 {} {} re W n\n{body}Q EMC", bw - 2.0, bh - 2.0);
     let mut s = Stream::new(
         dictionary! {
             "Type" => "XObject", "Subtype" => "Form",
@@ -300,7 +525,7 @@ pub fn add_field(bytes: &[u8], page: usize, rect: crate::ViewRect, name: &str, k
             field.set("V", "Off");
             field.set("AS", "Off");
             let s = w.min(h);
-            let check = format!("{border} 0 g {} w 1 J 1 j {} {} m {} {} l {} {} l S", s * 0.1, w * 0.2, h * 0.5, w * 0.42, h * 0.25, w * 0.8, h * 0.78);
+            let check = format!("{border} 0 G {} w 1 J 1 j {} {} m {} {} l {} {} l S", s * 0.1, w * 0.2, h * 0.5, w * 0.42, h * 0.25, w * 0.8, h * 0.78);
             let on = form_xobject(&mut doc, w, h, check);
             let off = form_xobject(&mut doc, w, h, border.clone());
             field.set("AP", dictionary! { "N" => dictionary! { "Yes" => on, "Off" => off } });

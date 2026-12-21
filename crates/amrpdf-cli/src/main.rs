@@ -732,13 +732,34 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::Fields { input } => {
-            let list = forms::list(&ctx.read(&input)?)?;
+            let bytes = ctx.read(&input)?;
+            match forms::form_type(&bytes)? {
+                forms::FormType::XfaOnly => eprintln!(
+                    "warning: this is an Adobe-only (XFA) form. Its fields only exist inside Adobe Reader, so they can't be filled here."
+                ),
+                forms::FormType::Hybrid => eprintln!("note: this form also has an Adobe-only (XFA) copy; it is removed when you fill the form."),
+                _ => {}
+            }
+            let list = forms::list(&bytes)?;
             if list.is_empty() {
                 println!("no form fields");
             }
             for f in list {
                 let opts = if f.options.is_empty() { String::new() } else { format!(" [{}]", f.options.join("|")) };
-                println!("{:<30} {:<10} = {:?}{opts}", f.name, format!("{:?}", f.kind), f.value);
+                let mut extra = String::new();
+                if f.multiline {
+                    extra += " multi-line";
+                }
+                if let Some(n) = f.comb {
+                    extra += &format!(" {n} boxes");
+                } else if let Some(n) = f.max_len {
+                    extra += &format!(" max {n}");
+                }
+                let page = f.widgets.first().map(|w| format!("p{}", w.page + 1)).unwrap_or_default();
+                println!("{:<30} {:<10} {page:<4} = {:?}{opts}{extra}", f.name, format!("{:?}", f.kind), f.value);
+                if f.label != f.name {
+                    println!("    {}", f.label);
+                }
             }
         }
         Cmd::Fill { input, output, values } => {

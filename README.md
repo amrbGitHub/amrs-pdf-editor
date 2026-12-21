@@ -34,7 +34,7 @@ left out on purpose.
 | Redact a PDF | ✅ | **real redaction**: affected pages are flattened so the hidden content is gone from the file, not just covered |
 | Compress a PDF | ✅ | drops unused objects, uses object streams, re-encodes and downsamples images, never makes a file larger |
 | Prepare a form | ✅ | add text, multi-line, checkbox, dropdown and signature fields; remove fields; flatten |
-| Fill & Sign | ✅ | fill fields, place text and dates, draw a signature or place a signature image |
+| Fill & Sign | ✅ | click and type into form fields right on the page (text, multi-line, letter-by-letter boxes, checkboxes, radio buttons, drop-downs), place text and dates, draw a signature or place a signature image. Adobe-only XFA forms (e.g. many Canadian IRCC forms) are detected and flagged: their fields only exist inside Adobe Reader |
 | Use a certificate | ✅ | **cryptographic signatures** (PAdES, `ETSI.CAdES.detached`) with your `.p12`/`.pfx` ID or a self-signed one Amr's PDF Editor creates; RSA and ECDSA P-256; verify signatures |
 | Request e-signatures | ✅ offline | add signature fields, send the file; each signer signs their field. Signatures are incremental, so earlier ones stay valid |
 | Add comments | ✅ | sticky notes, highlights, boxes, text boxes (standard PDF annotations) |

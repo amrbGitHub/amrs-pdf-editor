@@ -296,3 +296,111 @@ fn ocr_with_built_in_models() {
     assert!(t.contains("passport number x12345678"), "words of a line stay together: {t}");
     assert!(t.contains("amsterdam"), "{t}");
 }
+
+/// Set raw dictionary entries on the field named `name`.
+fn tweak_field(bytes: &[u8], name: &str, entries: Vec<(&str, lopdf::Object)>) -> Vec<u8> {
+    let mut d = lopdf::Document::load_mem(bytes).unwrap();
+    let id = d
+        .objects
+        .iter()
+        .find(|(_, o)| o.as_dict().ok().and_then(|d| d.get(b"T").ok()).is_some_and(|t| lopdf::decode_text_string(t).unwrap_or_default() == name))
+        .map(|(id, _)| *id)
+        .unwrap();
+    let dict = d.get_dictionary_mut(id).unwrap();
+    for (k, v) in entries {
+        dict.set(k, v);
+    }
+    let mut out = Vec::new();
+    d.save_to(&mut out).unwrap();
+    out
+}
+
+/// The decoded appearance stream of the field named `name`.
+fn appearance(bytes: &[u8], name: &str) -> String {
+    let d = lopdf::Document::load_mem(bytes).unwrap();
+    let w = d
+        .objects
+        .values()
+        .filter_map(|o| o.as_dict().ok())
+        .find(|o| o.get(b"T").ok().is_some_and(|t| lopdf::decode_text_string(t).unwrap_or_default() == name))
+        .unwrap();
+    let ap = w.get(b"AP").unwrap().as_dict().unwrap().get(b"N").unwrap().as_reference().unwrap();
+    let s = d.get_object(ap).unwrap().as_stream().unwrap();
+    String::from_utf8_lossy(&s.decompressed_content().unwrap_or_else(|_| s.content.clone())).into_owned()
+}
+
+#[test]
+fn immigration_style_form() {
+    use lopdf::Object;
+    let d = doc(&["Application for a residence permit", "Page two"]);
+    let f = forms::add_field(&d, 0, ViewRect::new(60.0, 100.0, 300.0, 20.0), "form1[0].#subform[0].Pt1Line1a_FamilyName[0]", NewField::Text { multiline: false }).unwrap();
+    let f = forms::add_field(&f, 0, ViewRect::new(60.0, 140.0, 140.0, 20.0), "passport", NewField::Text { multiline: false }).unwrap();
+    let f = forms::add_field(&f, 1, ViewRect::new(60.0, 100.0, 200.0, 60.0), "reason", NewField::Text { multiline: true }).unwrap();
+    // A letter-by-letter box with 9 cells and a form-supplied tooltip.
+    let f = tweak_field(&f, "passport", vec![("Ff", Object::Integer(1 << 24)), ("MaxLen", Object::Integer(9)), ("TU", Object::string_literal("Passport   number"))]);
+
+    let fields = forms::list(&f).unwrap();
+    assert_eq!(fields[0].label, "Pt1Line1a FamilyName", "cleaned-up name when there is no tooltip");
+    assert_eq!(fields[1].label, "Passport number", "tooltip is the label");
+    assert_eq!((fields[1].comb, fields[1].max_len), (Some(9), Some(9)));
+    assert!(fields[2].multiline && !fields[0].multiline);
+    // Widgets know their page and position, so the app can draw editors there.
+    assert_eq!(fields[2].widgets[0].page, 1);
+    let r = fields[0].widgets[0].rect;
+    assert!((r.x - 60.0).abs() < 0.5 && (r.y - 100.0).abs() < 0.5 && (r.w - 300.0).abs() < 0.5 && (r.h - 20.0).abs() < 0.5, "{r:?}");
+    assert_eq!(forms::form_type(&f).unwrap(), forms::FormType::AcroForm);
+
+    let long = "I am moving to join my spouse, who has lived and worked here since 2019, and we intend to settle permanently.";
+    let filled = forms::fill(
+        &f,
+        &[
+            ("form1[0].#subform[0].Pt1Line1a_FamilyName[0]".into(), "Doe".into()),
+            ("passport".into(), "NX4829173EXTRA".into()),
+            ("reason".into(), long.into()),
+        ],
+    )
+    .unwrap();
+    let fields = forms::list(&filled).unwrap();
+    assert_eq!(fields[1].value, "NX4829173", "value cut to the field's maximum length");
+    // Comb: one character drawn per box.
+    let comb = appearance(&filled, "passport");
+    assert_eq!(comb.matches(" Tj").count(), 9, "{comb}");
+    // Multi-line: the long answer wraps onto several lines, none cut off.
+    let multi = appearance(&filled, "reason");
+    let lines: Vec<&str> = multi.lines().filter(|l| l.contains(" Tj")).collect();
+    assert!(lines.len() >= 3, "{multi}");
+    let words: String = lines.iter().map(|l| &l[l.find('(').unwrap() + 1..l.rfind(')').unwrap()]).collect::<Vec<_>>().join(" ");
+    assert_eq!(words, long);
+}
+
+#[test]
+fn adobe_only_forms_are_detected() {
+    use lopdf::Object;
+    let d = doc(&["Please wait... If this message is not eventually replaced, your viewer cannot show this form."]);
+    assert_eq!(forms::form_type(&d).unwrap(), forms::FormType::None);
+    let with_xfa = |bytes: &[u8]| {
+        let mut doc = lopdf::Document::load_mem(bytes).unwrap();
+        let xfa = doc.add_object(lopdf::Stream::new(lopdf::Dictionary::new(), b"<xdp:xdp/>".to_vec()));
+        let form = match doc.catalog().unwrap().get(b"AcroForm").ok().cloned() {
+            Some(Object::Reference(r)) => r,
+            _ => {
+                let r = doc.add_object(lopdf::dictionary! { "Fields" => Vec::<Object>::new() });
+                doc.catalog_mut().unwrap().set("AcroForm", r);
+                r
+            }
+        };
+        doc.get_dictionary_mut(form).unwrap().set("XFA", xfa);
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    };
+    // XFA with no standard fields: only Adobe Reader can fill it.
+    assert_eq!(forms::form_type(&with_xfa(&d)).unwrap(), forms::FormType::XfaOnly);
+    // XFA plus standard fields: fillable, and the XFA copy is dropped on fill.
+    let f = forms::add_field(&d, 0, ViewRect::new(60.0, 100.0, 200.0, 20.0), "name", NewField::Text { multiline: false }).unwrap();
+    let hybrid = with_xfa(&f);
+    assert_eq!(forms::form_type(&hybrid).unwrap(), forms::FormType::Hybrid);
+    let filled = forms::fill(&hybrid, &[("name".into(), "Jane".into())]).unwrap();
+    assert_eq!(forms::form_type(&filled).unwrap(), forms::FormType::AcroForm);
+    assert_eq!(forms::list(&filled).unwrap()[0].value, "Jane");
+}
