@@ -265,6 +265,7 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> Self {
         theme::install(&cc.egui_ctx);
+        egui_extras::install_image_loaders(&cc.egui_ctx);
         let mut app = App {
             doc: None,
             tool: Tool::Read,
@@ -639,13 +640,14 @@ impl App {
             ui.set_height(52.0);
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.horizontal_centered(|ui| {
-                let logo = CornerRadius { nw: 14, sw: 14, ne: 0, se: 0 };
-                let logo = theme::cell(ui, "", 196.0, Some((theme::GREEN, theme::INK, logo)));
+                let logo = theme::cell(ui, "", 226.0, None);
                 if logo.clicked() && self.doc.is_none() {
                     actions.push(Action::Open);
                 }
                 let r = logo.rect;
-                ui.painter().text(egui::pos2(r.left() + 98.0, r.center().y), egui::Align2::CENTER_CENTER, "Amr's PDF Editor", theme::bold(19.0), theme::INK);
+                let mark = Rect::from_center_size(egui::pos2(r.left() + 32.0, r.center().y), Vec2::splat(34.0));
+                theme::logo(ui.painter(), mark, p.dark);
+                ui.painter().text(egui::pos2(r.left() + 58.0, r.center().y), egui::Align2::LEFT_CENTER, "Amr's PDF Editor", theme::bold(18.0), p.text);
                 theme::divider(ui);
                 ui.add_space(6.0);
                 ui.scope(|ui| {
@@ -680,8 +682,9 @@ impl App {
                     }
                     theme::divider(ui);
                     ui.add_space(14.0);
-                    let resp = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("⌕  Search text").frame(egui::Frame::NONE).desired_width(170.0));
-                    ui.add_space(14.0);
+                    let resp = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search text").frame(egui::Frame::NONE).desired_width(150.0));
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), Sense::hover());
+                    crate::icons::paint(ui, "search", crate::icons::square(r.center(), 18.0), p.panel, p.weak);
                     if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         self.search_hits = if self.search.trim().is_empty() { Vec::new() } else { text::search(&doc.bytes, &self.search).unwrap_or_default() };
                         self.status = format!("{} match(es) for “{}”", self.search_hits.len(), self.search);
@@ -692,32 +695,32 @@ impl App {
                     theme::divider(ui);
                     Self::theme_cell(ui);
                     theme::divider(ui);
-                    if theme::cell(ui, "+", 40.0, None).on_hover_text("Zoom in").clicked() {
+                    if theme::icon_cell(ui, "zoom-in", 44.0).on_hover_text("Zoom in").clicked() {
                         self.zoom = (self.zoom * 1.2).min(6.0);
                     }
                     if theme::cell(ui, &format!("{:.0}%", self.zoom * 100.0), 58.0, None).on_hover_text("Actual size").clicked() {
                         self.zoom = 1.0;
                     }
-                    if theme::cell(ui, "−", 40.0, None).on_hover_text("Zoom out").clicked() {
+                    if theme::icon_cell(ui, "zoom-out", 44.0).on_hover_text("Zoom out").clicked() {
                         self.zoom = (self.zoom / 1.2).max(0.25);
                     }
                     theme::divider(ui);
                     let n = doc.sizes.len();
-                    if theme::cell(ui, "❯", 46.0, None).on_hover_text("Next page").clicked() && self.current_page + 1 < n {
+                    if theme::icon_cell(ui, "next", 46.0).on_hover_text("Next page").clicked() && self.current_page + 1 < n {
                         actions.push(Action::GoTo(self.current_page + 1));
                     }
                     theme::divider(ui);
                     theme::cell(ui, &format!("{} / {}", self.current_page + 1, n), 70.0, None);
                     theme::divider(ui);
-                    if theme::cell(ui, "❮", 46.0, None).on_hover_text("Previous page").clicked() && self.current_page > 0 {
+                    if theme::icon_cell(ui, "prev", 46.0).on_hover_text("Previous page").clicked() && self.current_page > 0 {
                         actions.push(Action::GoTo(self.current_page - 1));
                     }
                     theme::divider(ui);
                     let (u, r) = (!doc.undo.is_empty(), !doc.redo.is_empty());
-                    if ui.add_enabled_ui(r, |ui| theme::cell(ui, "↻", 42.0, None)).inner.on_hover_text("Redo (Ctrl+Y)").clicked() {
+                    if ui.add_enabled_ui(r, |ui| theme::icon_cell(ui, "redo", 44.0)).inner.on_hover_text("Redo (Ctrl+Y)").clicked() {
                         actions.push(Action::Redo);
                     }
-                    if ui.add_enabled_ui(u, |ui| theme::cell(ui, "↺", 42.0, None)).inner.on_hover_text("Undo (Ctrl+Z)").clicked() {
+                    if ui.add_enabled_ui(u, |ui| theme::icon_cell(ui, "undo", 44.0)).inner.on_hover_text("Undo (Ctrl+Z)").clicked() {
                         actions.push(Action::Undo);
                     }
                     theme::divider(ui);
@@ -729,8 +732,8 @@ impl App {
     /// Switches between light and dark.
     fn theme_cell(ui: &mut egui::Ui) {
         let dark = ui.visuals().dark_mode;
-        let (icon, tip) = if dark { ("○", "Switch to light mode") } else { ("●", "Switch to dark mode") };
-        if theme::cell(ui, icon, 46.0, None).on_hover_text(tip).clicked() {
+        let tip = if dark { "Switch to light mode" } else { "Switch to dark mode" };
+        if theme::icon_cell(ui, "theme", 46.0).on_hover_text(tip).clicked() {
             ui.ctx().set_theme(if dark { egui::Theme::Light } else { egui::Theme::Dark });
         }
     }
@@ -848,7 +851,12 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.label(RichText::new(section).font(theme::bold(11.0)).color(theme::INK));
-                ui.label(RichText::new(self.tool.name()).font(theme::bold(30.0)).color(theme::INK));
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                    crate::icons::paint(ui, self.tool.name(), r, Color32::WHITE, theme::INK);
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(self.tool.name()).font(theme::bold(30.0)).color(theme::INK));
+                });
             });
         let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
         ui.painter().rect_filled(r, 0, p.line);
@@ -1547,6 +1555,9 @@ impl App {
         let p = theme::pal(ui);
         ui.vertical_centered(|ui| {
             ui.add_space((ui.available_height() * 0.2).max(24.0));
+            let (mark, _) = ui.allocate_exact_size(Vec2::splat(132.0), Sense::hover());
+            theme::logo(ui.painter(), mark, p.dark);
+            ui.add_space(12.0);
             ui.label(RichText::new("Amr's PDF Editor").font(theme::bold(64.0)));
             ui.label(RichText::new("A private PDF editor. Your documents never leave this computer.").size(18.0).color(p.weak));
             ui.add_space(18.0);

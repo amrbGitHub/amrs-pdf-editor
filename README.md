@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" width="128" alt="Amr's PDF Editor logo"></p>
+
 # Amr's PDF Editor
 
 **A private, offline, open-source PDF editor written in Rust.**

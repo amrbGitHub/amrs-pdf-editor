@@ -220,15 +220,18 @@ pub fn tool_row(ui: &mut egui::Ui, name: &str, selected: bool, color: Color32) -
     let p = pal(ui);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
     let painter = ui.painter();
-    let left = rect.left_center() + Vec2::new(14.0, 0.0);
+    let icon = crate::icons::square(rect.left_center() + Vec2::new(22.0, 0.0), 20.0);
+    let left = rect.left_center() + Vec2::new(42.0, 0.0);
     if selected {
         painter.rect(rect, 10, color, Stroke::new(2.0, p.line), egui::StrokeKind::Inside);
-        painter.text(left - Vec2::new(2.0, 0.0), egui::Align2::LEFT_CENTER, format!("→ {name}"), bold(14.0), INK);
+        crate::icons::paint(ui, name, icon, Color32::WHITE, INK);
+        ui.painter().text(left, egui::Align2::LEFT_CENTER, name, bold(14.0), INK);
     } else {
         if resp.hovered() {
             painter.rect_filled(rect, 10, p.hover);
         }
-        painter.text(left, egui::Align2::LEFT_CENTER, name, FontId::proportional(14.0), p.text);
+        crate::icons::paint(ui, name, icon, color, p.text);
+        ui.painter().text(left, egui::Align2::LEFT_CENTER, name, FontId::proportional(14.0), p.text);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -252,6 +255,19 @@ pub fn cell(ui: &mut egui::Ui, text: &str, w: f32, fill: Option<(Color32, Color3
         }
     };
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, semibold(15.0), color);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A top-bar cell showing one icon.
+pub fn icon_cell(ui: &mut egui::Ui, icon: &str, w: f32) -> Response {
+    let p = pal(ui);
+    let h = ui.available_height();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    if resp.hovered() && ui.is_enabled() {
+        ui.painter().rect_filled(rect, 0, p.hover);
+    }
+    let stroke = if ui.is_enabled() { p.text } else { p.weak.gamma_multiply(0.6) };
+    crate::icons::paint(ui, icon, crate::icons::square(rect.center(), 20.0), p.panel, stroke);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -289,4 +305,24 @@ pub fn note_box<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R
             add(ui)
         })
         .inner
+}
+
+/// The app's mark: an orange page with a folded corner and "amr" on it,
+/// drawn into `rect` (a square) with a hard offset shadow.
+pub fn logo(painter: &egui::Painter, rect: egui::Rect, dark: bool) {
+    let s = rect.width() / 96.0;
+    let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * s;
+    let page = [(6.0, 6.0), (60.0, 6.0), (84.0, 30.0), (84.0, 84.0), (6.0, 84.0)];
+    let shadow = if dark { Color32::BLACK } else { INK };
+    painter.add(egui::Shape::convex_polygon(page.iter().map(|&(x, y)| at(x + 7.0, y + 7.0)).collect(), shadow, Stroke::NONE));
+    let line = Stroke::new(4.0 * s, INK);
+    painter.add(egui::Shape::convex_polygon(page.iter().map(|&(x, y)| at(x, y)).collect(), ORANGE, line));
+    painter.add(egui::Shape::convex_polygon(vec![at(60.0, 6.0), at(60.0, 30.0), at(84.0, 30.0)], Color32::WHITE, line));
+    painter.text(at(43.0, 55.0), egui::Align2::CENTER_CENTER, "amr", bold(32.0 * s), INK);
+}
+
+/// The same mark as a window icon.
+pub fn window_icon() -> egui::IconData {
+    let img = image::load_from_memory(include_bytes!("../assets/logo.png")).expect("bundled logo").to_rgba8();
+    egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() }
 }
