@@ -9,8 +9,17 @@ mod util;
 
 fn main() -> eframe::Result {
     let initial = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    let mut viewport = eframe::egui::ViewportBuilder::default();
+    // `AMRPDF_WINDOW_POS=x,y` opens the window at a given screen position
+    // (used to keep test windows on a particular monitor).
+    if let Some((x, y)) = std::env::var("AMRPDF_WINDOW_POS").ok().and_then(|v| {
+        let (x, y) = v.split_once(',')?;
+        Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))
+    }) {
+        viewport = viewport.with_position([x, y]);
+    }
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
+        viewport: viewport
             .with_title("Amr's PDF Editor")
             .with_inner_size([1280.0, 860.0])
             .with_min_inner_size([720.0, 480.0])

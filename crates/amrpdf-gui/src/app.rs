@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 mod fill;
+mod shot;
 mod panels;
 
 const MAX_RENDERS_PER_FRAME: usize = 2;
@@ -259,6 +260,7 @@ pub struct App {
     form_type: forms::FormType,
     /// Width the top bar's right-hand controls took last frame.
     top_right_width: f32,
+    shot: Option<shot::Shot>,
     compare_result: Option<text::Comparison>,
     privacy_report: Option<String>,
     x: panels::Extra,
@@ -314,6 +316,7 @@ impl App {
             form_values: Vec::new(),
             form_type: forms::FormType::None,
             top_right_width: 640.0,
+            shot: shot::Shot::from_env(),
             compare_result: None,
             privacy_report: None,
             x: Default::default(),
@@ -727,14 +730,14 @@ impl App {
                         }
                         theme::divider(ui);
                         Self::theme_cell(ui);
-                        return;
+                        return ui.min_rect().width();
                     };
                     if theme::cell(ui, "Save", 84.0, Some((p.primary_bg, p.primary_fg, save))).clicked() {
                         actions.push(Action::Save);
                     }
                     theme::divider(ui);
                     ui.add_space(14.0);
-                    let resp = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search text").frame(egui::Frame::NONE).desired_width(150.0));
+                    let resp = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search text").frame(egui::Frame::NONE).desired_width(120.0));
                     let (r, _) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), Sense::hover());
                     crate::icons::paint(ui, "search", crate::icons::square(r.center(), 18.0), p.panel, p.weak);
                     if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
@@ -776,8 +779,9 @@ impl App {
                         actions.push(Action::Undo);
                     }
                     theme::divider(ui);
+                    ui.min_rect().width()
                 });
-                self.top_right_width = right.response.rect.width();
+                self.top_right_width = right.inner;
             });
         });
     }
@@ -1720,6 +1724,19 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
         self.shortcuts(&ctx, &mut actions);
+        if let Some(shot) = &mut self.shot {
+            if shot.frames_seen() == 0 {
+                if let Some(t) = shot::Shot::theme() {
+                    ctx.set_theme(t);
+                }
+                if let Some(name) = shot::Shot::tool() {
+                    if let Some((t, _)) = Tool::ALL.iter().find(|(_, n)| n.eq_ignore_ascii_case(&name)) {
+                        self.tool = *t;
+                    }
+                }
+            }
+            shot.tick(&ctx);
+        }
 
         let p = theme::pal(ui);
         let gap = 14i8;

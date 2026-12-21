@@ -1,20 +1,51 @@
-<p align="center"><img src="docs/logo.png" width="128" alt="Amr's PDF Editor logo"></p>
+<p align="center">
+  <img src="docs/banner.gif" alt="Amr's PDF Editor: private, offline PDF editing written in Rust" width="100%">
+</p>
 
-# Amr's PDF Editor
+<p align="center">
+  <a href="#license"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-B9D7FF?style=flat-square&labelColor=121212"></a>
+  <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-FFD9A8?style=flat-square&labelColor=121212">
+  <img alt="unsafe forbidden in the core" src="https://img.shields.io/badge/unsafe-forbidden-B8F2C8?style=flat-square&labelColor=121212">
+  <img alt="No network access" src="https://img.shields.io/badge/network-none-FFB3D1?style=flat-square&labelColor=121212">
+  <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-FFE58A?style=flat-square&labelColor=121212">
+</p>
 
-**A private, offline, open-source PDF editor written in Rust.**
+<p align="center">
+  <b>A private, offline, open-source PDF editor.</b><br>
+  Redact, sign, fill, OCR, encrypt, merge and more, without your documents ever leaving your computer.
+</p>
+
+---
 
 Passport scans, tax returns, medical records and contracts are the documents
 people most often need to edit, and the ones they should least upload to a
-website or hand to closed-source software. Amr's PDF Editor does the everyday PDF jobs
-entirely on your own computer:
+website or hand to closed-source software. Amr's PDF Editor does the everyday
+PDF jobs entirely on your own computer.
 
-- **No network access.** No uploads, accounts, telemetry or update pings. The
-  code has no networking at all.
-- **Memory-safe.** Pure Rust from file parsing through to rendering. There is
-  no PDFium, MuPDF or Ghostscript, and `amrpdf-core` is
-  `#![forbid(unsafe_code)]`.
-- **Free.** No paywalled tiers. Licensed MIT OR Apache-2.0.
+| 🔒 Private | 🦀 Memory-safe | 🆓 Free |
+|---|---|---|
+| No network code at all: no uploads, accounts, telemetry or update checks. | Pure Rust from file parsing to rendering. No PDFium, MuPDF or Ghostscript, and the core library forbids `unsafe` code. | Every tool is included, with no paid tier. Dual-licensed MIT or Apache-2.0. |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/fill.png" alt="Filling in a form by typing straight onto the page"></td>
+    <td width="50%"><img src="docs/screenshots/read.png" alt="Reading a document in dark mode"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Fill &amp; Sign</b>: type straight into form fields on the page</td>
+    <td align="center"><b>Dark mode</b>: follows your system, or switch with one click</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/privacy.png" alt="Privacy check on a passport scan"></td>
+    <td width="50%"><img src="docs/screenshots/home.png" alt="Start screen"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Privacy check</b>: find and strip hidden metadata, scripts and attachments</td>
+    <td align="center"><b>Start screen</b>: open a PDF or drop one onto the window</td>
+  </tr>
+</table>
 
 ## Features
 
@@ -64,31 +95,50 @@ cargo run --release -p amrpdf-gui           # desktop app
 cargo run --release -p amrpdf-cli -- --help # command line
 ```
 
-The release binaries are `target/release/amrpdf-app` (GUI) and
-`target/release/amrpdf` (CLI). On Linux the GUI needs `libxkbcommon` and GTK3
-development headers for the file dialogs.
+The release binaries are `target/release/amrpdf-app` (desktop app) and
+`target/release/amrpdf` (command line). On Linux the desktop app needs
+`libxkbcommon` and GTK3 development headers for the file dialogs.
 
-**Install on Windows** (Start menu entry, app and PDF-file icons, and "Open
-with" for PDFs): build both programs, then run the installer. Settings opens on
-the app's page; click **Set default** next to `.pdf` to make it your PDF app.
-`-Uninstall` removes it again.
+### Install on Windows
+
+The installer adds a Start menu entry, the app and PDF-file icons, and
+"Open with" for PDFs. Build both programs, then run it:
 
 ```powershell
 cargo build --release -p amrpdf-gui -p amrpdf-cli
 powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 ```
 
+Settings then opens on the app's page: click **Set default** next to `.pdf` to
+make it your PDF app (Windows doesn't let programs do this themselves).
+`-Uninstall` removes everything again.
+
 > **Windows note:** if linking fails with `LNK1104` and your checkout is in a
 > very deep folder, set `CARGO_TARGET_DIR` to a short path such as `C:\t`.
 
-## The desktop app
+## Using the desktop app
 
 Open a PDF (or drop a PDF or image onto the window), pick a tool on the left,
-and adjust its options on the right. Ctrl+Z and Ctrl+Y undo and redo any edit.
-Ctrl+S saves. If you opened a password-protected file, it is protected again
-with the same password when you save, unless you choose otherwise.
+and adjust its options on the right.
 
-## Command-line examples
+| Shortcut | Action |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save (typed form answers are written in first) |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo any edit |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>−</kbd> | Zoom |
+| <kbd>Tab</kbd> | Next form field |
+
+If you opened a password-protected file, it is protected again with the same
+password when you save, unless you choose otherwise.
+
+## Command line
+
+The `amrpdf` tool does everything the app does, which is handy for scripts and
+batches.
+
+<details>
+<summary><b>Show examples</b></summary>
 
 ```sh
 amrpdf info scan.pdf                      # properties + privacy warnings
@@ -137,6 +187,8 @@ amrpdf create letter.docx -o letter.pdf        # needs LibreOffice
 amrpdf index ~/Documents && amrpdf find ~/Documents "passport number"
 amrpdf batch *.pdf --preset share -o shared/   # see `amrpdf actions`
 ```
+
+</details>
 
 ## OCR models
 
@@ -206,13 +258,28 @@ crates/
 cargo test --workspace    # unit and end-to-end feature tests
 ```
 
-Contributions are welcome, especially on items from the roadmap.
+The README screenshots come from the app itself. To retake one:
+
+```sh
+AMRPDF_SCREENSHOT=shot.png AMRPDF_TOOL="Fill & Sign" AMRPDF_THEME=light amrpdf-app form.pdf
+```
+
+Contributions are welcome, especially on items from the limitations above.
 
 ## License
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at
-your option. The bundled OCR model files are CC BY-SA 4.0 (see above).
+Amr's PDF Editor is dual-licensed under [MIT](LICENSE-MIT) or
+[Apache-2.0](LICENSE-APACHE), at your option. Unless you say otherwise, any
+contribution you submit is dual-licensed the same way, without extra terms.
 
-The desktop app is set in [Allo](https://github.com/joshpuckett/allo) by Josh
-Puckett, bundled under the SIL Open Font License 1.1
-([`crates/amrpdf-gui/assets/fonts/OFL.txt`](crates/amrpdf-gui/assets/fonts/OFL.txt)).
+Parts that come from others keep their own licenses:
+
+| Part | License |
+|---|---|
+| Built-in OCR models ([ocrs-models](https://github.com/robertknight/ocrs-models), trained on Google Research's HierText) | CC BY-SA 4.0, see [`models/LICENSE.md`](crates/amrpdf-core/models/LICENSE.md) |
+| [Allo](https://github.com/joshpuckett/allo) typeface by Josh Puckett (based on Inter), used in the app | SIL Open Font License 1.1, see [`OFL.txt`](crates/amrpdf-gui/assets/fonts/OFL.txt) |
+| egui's built-in fallback fonts | SIL Open Font License 1.1 and Ubuntu Font Licence |
+| Rust dependencies | Permissive licenses only: MIT, Apache-2.0, BSD, ISC, Zlib, BSL-1.0 and Unicode-3.0. The few that also offer GPL/LGPL are used under their MIT or Apache-2.0 option |
+
+If you ship binaries, include those third-party notices with them (for
+example with [`cargo-about`](https://github.com/EmbarkStudios/cargo-about)).
