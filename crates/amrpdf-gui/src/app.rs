@@ -649,14 +649,11 @@ impl App {
                 theme::logo(ui.painter(), mark, p.dark);
                 ui.painter().text(egui::pos2(r.left() + 58.0, r.center().y), egui::Align2::LEFT_CENTER, "Amr's PDF Editor", theme::bold(18.0), p.text);
                 theme::divider(ui);
-                ui.add_space(6.0);
-                ui.scope(|ui| {
-                    ui.visuals_mut().button_frame = false;
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.spacing_mut().button_padding.x = 8.0;
+                let menu = theme::icon_cell(ui, "menu", 52.0).on_hover_text("Menu");
+                egui::Popup::menu(&menu).show(|ui| {
+                    ui.set_min_width(190.0);
                     self.menus(ui, actions);
                 });
-                ui.add_space(6.0);
                 theme::divider(ui);
                 if let Some(doc) = &self.doc {
                     ui.add_space(16.0);
