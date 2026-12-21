@@ -200,3 +200,7 @@ Contributions are welcome, especially on items from the roadmap.
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at
 your option. The bundled OCR model files are CC BY-SA 4.0 (see above).
+
+The desktop app is set in [Allo](https://github.com/joshpuckett/allo) by Josh
+Puckett, bundled under the SIL Open Font License 1.1
+([`crates/folium-gui/assets/fonts/OFL.txt`](crates/folium-gui/assets/fonts/OFL.txt)).

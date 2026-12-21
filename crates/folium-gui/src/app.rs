@@ -5,8 +5,9 @@
 //! `bytes -> bytes` call into `folium-core`, so undo/redo is just a stack
 //! of previous versions of the file.
 
+use crate::theme;
 use crate::util::{color32, from_rgb, human_size, today};
-use eframe::egui::{self, Align, Color32, Key, Modifiers, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, Vec2};
+use eframe::egui::{self, Align, Color32, CornerRadius, Key, Margin, Modifiers, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, Vec2};
 use folium_core::annotate::{self, Comment};
 use folium_core::convert::{self, ExportFormat, PageSize};
 use folium_core::overlay::{self, Overlay, Position, STANDARD_STAMPS};
@@ -21,7 +22,7 @@ use std::sync::Arc;
 mod panels;
 
 const MAX_RENDERS_PER_FRAME: usize = 2;
-const PAGE_GAP: f32 = 16.0;
+const PAGE_GAP: f32 = 22.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tool {
@@ -54,34 +55,38 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: &'static [(Tool, &'static str, &'static str)] = &[
-        (Tool::Read, "📖", "Read"),
-        (Tool::Organize, "🗂", "Organize pages"),
-        (Tool::Combine, "➕", "Combine files"),
-        (Tool::Comment, "💬", "Comment & review"),
-        (Tool::FillSign, "✍", "Fill & Sign"),
-        (Tool::Stamp, "🔖", "Stamp"),
-        (Tool::Redact, "⬛", "Redact"),
-        (Tool::Protect, "🔒", "Protect"),
-        (Tool::Compress, "🗜", "Compress"),
-        (Tool::Watermark, "💧", "Watermark"),
-        (Tool::Numbers, "#", "Page numbers"),
-        (Tool::Privacy, "🛡", "Privacy check"),
-        (Tool::Export, "📤", "Export"),
-        (Tool::Compare, "⚖", "Compare files"),
-        (Tool::Edit, "✏", "Edit text & links"),
-        (Tool::Forms, "☑", "Prepare a form"),
-        (Tool::Certificate, "🔏", "Certificates"),
-        (Tool::Ocr, "🔎", "Scan & OCR"),
-        (Tool::Measure, "📏", "Measure"),
-        (Tool::Media, "📎", "Rich media"),
-        (Tool::JavaScript, "⚙", "JavaScript"),
-        (Tool::Accessibility, "♿", "Accessibility"),
-        (Tool::Standards, "🏛", "PDF standards"),
-        (Tool::Print, "🖨", "Print production"),
-        (Tool::SearchIndex, "🗃", "Search index"),
-        (Tool::Actions, "▶", "Guided actions"),
+    const ALL: &'static [(Tool, &'static str)] = &[
+        (Tool::Read, "Read"),
+        (Tool::Organize, "Organize pages"),
+        (Tool::Combine, "Combine files"),
+        (Tool::Comment, "Comment & review"),
+        (Tool::FillSign, "Fill & Sign"),
+        (Tool::Stamp, "Stamp"),
+        (Tool::Redact, "Redact"),
+        (Tool::Protect, "Protect"),
+        (Tool::Compress, "Compress"),
+        (Tool::Watermark, "Watermark"),
+        (Tool::Numbers, "Page numbers"),
+        (Tool::Privacy, "Privacy check"),
+        (Tool::Export, "Export"),
+        (Tool::Compare, "Compare files"),
+        (Tool::Edit, "Edit text & links"),
+        (Tool::Forms, "Prepare a form"),
+        (Tool::Certificate, "Certificates"),
+        (Tool::Ocr, "Scan & OCR"),
+        (Tool::Measure, "Measure"),
+        (Tool::Media, "Rich media"),
+        (Tool::JavaScript, "JavaScript"),
+        (Tool::Accessibility, "Accessibility"),
+        (Tool::Standards, "PDF standards"),
+        (Tool::Print, "Print production"),
+        (Tool::SearchIndex, "Search index"),
+        (Tool::Actions, "Guided actions"),
     ];
+
+    fn name(self) -> &'static str {
+        Tool::ALL.iter().find(|t| t.0 == self).map(|t| t.1).unwrap_or("")
+    }
 
     const SECTIONS: &'static [(&'static str, &'static [Tool])] = &[
         ("VIEW", &[Tool::Read, Tool::Compare, Tool::SearchIndex, Tool::Measure]),
@@ -253,11 +258,13 @@ pub struct App {
     compare_result: Option<text::Comparison>,
     privacy_report: Option<String>,
     x: panels::Extra,
+    /// Fit the page width to the view on the next frame.
+    fit_width: bool,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> Self {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+        theme::install(&cc.egui_ctx);
         let mut app = App {
             doc: None,
             tool: Tool::Read,
@@ -303,6 +310,7 @@ impl App {
             compare_result: None,
             privacy_report: None,
             x: Default::default(),
+            fit_width: true,
         };
         if let Some(p) = initial {
             app.open_path(p);
@@ -344,6 +352,7 @@ impl App {
                 self.doc = Some(d);
                 self.current_page = 0;
                 self.scroll_to = Some(0);
+                self.fit_width = true;
                 self.selection.clear();
                 self.redactions.clear();
                 self.search_hits.clear();
@@ -624,110 +633,199 @@ impl App {
         });
     }
 
-    fn menu_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                if ui.button("Open…  (Ctrl+O)").clicked() {
+    fn top_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let p = theme::pal(ui);
+        theme::card(p).show(ui, |ui| {
+            ui.set_height(52.0);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.horizontal_centered(|ui| {
+                let logo = CornerRadius { nw: 14, sw: 14, ne: 0, se: 0 };
+                let logo = theme::cell(ui, "", 112.0, Some((theme::GREEN, theme::INK, logo)));
+                if logo.clicked() && self.doc.is_none() {
                     actions.push(Action::Open);
                 }
-                if ui.button("Create PDF from images…").clicked() {
-                    actions.push(Action::CreateFromImages);
-                }
-                if ui.button("Convert to PDF (Word, Excel, Markdown, text…)…").clicked() {
-                    ui.close();
-                    self.convert_to_pdf();
-                }
-                ui.separator();
-                let has = self.doc.is_some();
-                if ui.add_enabled(has, egui::Button::new("Save  (Ctrl+S)")).clicked() {
-                    actions.push(Action::Save);
-                }
-                if ui.add_enabled(has, egui::Button::new("Save as…  (Ctrl+Shift+S)")).clicked() {
-                    actions.push(Action::SaveAs);
-                }
-                if ui.add_enabled(has, egui::Button::new("Close")).clicked() {
-                    actions.push(Action::Close);
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                let (u, r) = self.doc.as_ref().map(|d| (!d.undo.is_empty(), !d.redo.is_empty())).unwrap_or((false, false));
-                if ui.add_enabled(u, egui::Button::new("Undo  (Ctrl+Z)")).clicked() {
-                    actions.push(Action::Undo);
-                }
-                if ui.add_enabled(r, egui::Button::new("Redo  (Ctrl+Y)")).clicked() {
-                    actions.push(Action::Redo);
-                }
-            });
-            ui.menu_button("View", |ui| {
-                if ui.button("Zoom in  (Ctrl +)").clicked() {
-                    self.zoom = (self.zoom * 1.2).min(6.0);
-                }
-                if ui.button("Zoom out  (Ctrl −)").clicked() {
-                    self.zoom = (self.zoom / 1.2).max(0.25);
-                }
-                if ui.button("Actual size").clicked() {
-                    self.zoom = 1.0;
-                }
-            });
-            ui.separator();
-            if let Some(doc) = &self.doc {
-                ui.label(format!("Page {} / {}", self.current_page + 1, doc.sizes.len()));
-                if ui.small_button("◀").clicked() && self.current_page > 0 {
-                    actions.push(Action::GoTo(self.current_page - 1));
-                }
-                if ui.small_button("▶").clicked() && self.current_page + 1 < doc.sizes.len() {
-                    actions.push(Action::GoTo(self.current_page + 1));
-                }
-                ui.separator();
-                if ui.small_button("−").clicked() {
-                    self.zoom = (self.zoom / 1.2).max(0.25);
-                }
-                ui.label(format!("{:.0}%", self.zoom * 100.0));
-                if ui.small_button("+").clicked() {
-                    self.zoom = (self.zoom * 1.2).min(6.0);
-                }
-                ui.separator();
-                let resp = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("🔍 Search text").desired_width(180.0));
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    self.search_hits = if self.search.trim().is_empty() {
-                        Vec::new()
-                    } else {
-                        text::search(&doc.bytes, &self.search).unwrap_or_default()
-                    };
-                    self.status = format!("{} match(es) for “{}”", self.search_hits.len(), self.search);
-                    if let Some(h) = self.search_hits.first() {
-                        actions.push(Action::GoTo(h.page));
+                let r = logo.rect;
+                ui.painter().text(egui::pos2(r.left() + 56.0, r.center().y), egui::Align2::CENTER_CENTER, "folium", theme::bold(24.0), theme::INK);
+                theme::divider(ui);
+                ui.add_space(6.0);
+                ui.scope(|ui| {
+                    ui.visuals_mut().button_frame = false;
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().button_padding.x = 8.0;
+                    self.menus(ui, actions);
+                });
+                ui.add_space(6.0);
+                theme::divider(ui);
+                if let Some(doc) = &self.doc {
+                    ui.add_space(16.0);
+                    ui.label(RichText::new(doc.title()).font(theme::semibold(14.0)));
+                    if doc.dirty {
+                        ui.add_space(10.0);
+                        theme::chip(ui, "UNSAVED", theme::ORANGE);
                     }
                 }
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let save = CornerRadius { nw: 0, sw: 0, ne: 14, se: 14 };
+                    let Some(doc) = &self.doc else {
+                        if theme::cell(ui, "Open a PDF", 130.0, Some((p.primary_bg, p.primary_fg, save))).clicked() {
+                            actions.push(Action::Open);
+                        }
+                        theme::divider(ui);
+                        Self::theme_cell(ui);
+                        return;
+                    };
+                    if theme::cell(ui, "Save", 84.0, Some((p.primary_bg, p.primary_fg, save))).clicked() {
+                        actions.push(Action::Save);
+                    }
+                    theme::divider(ui);
+                    ui.add_space(14.0);
+                    let resp = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("⌕  Search text").frame(egui::Frame::NONE).desired_width(170.0));
+                    ui.add_space(14.0);
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        self.search_hits = if self.search.trim().is_empty() { Vec::new() } else { text::search(&doc.bytes, &self.search).unwrap_or_default() };
+                        self.status = format!("{} match(es) for “{}”", self.search_hits.len(), self.search);
+                        if let Some(h) = self.search_hits.first() {
+                            actions.push(Action::GoTo(h.page));
+                        }
+                    }
+                    theme::divider(ui);
+                    Self::theme_cell(ui);
+                    theme::divider(ui);
+                    if theme::cell(ui, "+", 40.0, None).on_hover_text("Zoom in").clicked() {
+                        self.zoom = (self.zoom * 1.2).min(6.0);
+                    }
+                    if theme::cell(ui, &format!("{:.0}%", self.zoom * 100.0), 58.0, None).on_hover_text("Actual size").clicked() {
+                        self.zoom = 1.0;
+                    }
+                    if theme::cell(ui, "−", 40.0, None).on_hover_text("Zoom out").clicked() {
+                        self.zoom = (self.zoom / 1.2).max(0.25);
+                    }
+                    theme::divider(ui);
+                    let n = doc.sizes.len();
+                    if theme::cell(ui, "❯", 46.0, None).on_hover_text("Next page").clicked() && self.current_page + 1 < n {
+                        actions.push(Action::GoTo(self.current_page + 1));
+                    }
+                    theme::divider(ui);
+                    theme::cell(ui, &format!("{} / {}", self.current_page + 1, n), 70.0, None);
+                    theme::divider(ui);
+                    if theme::cell(ui, "❮", 46.0, None).on_hover_text("Previous page").clicked() && self.current_page > 0 {
+                        actions.push(Action::GoTo(self.current_page - 1));
+                    }
+                    theme::divider(ui);
+                    let (u, r) = (!doc.undo.is_empty(), !doc.redo.is_empty());
+                    if ui.add_enabled_ui(r, |ui| theme::cell(ui, "↻", 42.0, None)).inner.on_hover_text("Redo (Ctrl+Y)").clicked() {
+                        actions.push(Action::Redo);
+                    }
+                    if ui.add_enabled_ui(u, |ui| theme::cell(ui, "↺", 42.0, None)).inner.on_hover_text("Undo (Ctrl+Z)").clicked() {
+                        actions.push(Action::Undo);
+                    }
+                    theme::divider(ui);
+                });
+            });
+        });
+    }
+
+    /// Switches between light and dark.
+    fn theme_cell(ui: &mut egui::Ui) {
+        let dark = ui.visuals().dark_mode;
+        let (icon, tip) = if dark { ("○", "Switch to light mode") } else { ("●", "Switch to dark mode") };
+        if theme::cell(ui, icon, 46.0, None).on_hover_text(tip).clicked() {
+            ui.ctx().set_theme(if dark { egui::Theme::Light } else { egui::Theme::Dark });
+        }
+    }
+
+    fn menus(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        ui.menu_button("File", |ui| {
+            if ui.button("Open…  (Ctrl+O)").clicked() {
+                actions.push(Action::Open);
+            }
+            if ui.button("Create PDF from images…").clicked() {
+                actions.push(Action::CreateFromImages);
+            }
+            if ui.button("Convert to PDF (Word, Excel, Markdown, text…)…").clicked() {
+                ui.close();
+                self.convert_to_pdf();
+            }
+            ui.separator();
+            let has = self.doc.is_some();
+            if ui.add_enabled(has, egui::Button::new("Save  (Ctrl+S)")).clicked() {
+                actions.push(Action::Save);
+            }
+            if ui.add_enabled(has, egui::Button::new("Save as…  (Ctrl+Shift+S)")).clicked() {
+                actions.push(Action::SaveAs);
+            }
+            if ui.add_enabled(has, egui::Button::new("Close")).clicked() {
+                actions.push(Action::Close);
+            }
+        });
+        ui.menu_button("Edit", |ui| {
+            let (u, r) = self.doc.as_ref().map(|d| (!d.undo.is_empty(), !d.redo.is_empty())).unwrap_or((false, false));
+            if ui.add_enabled(u, egui::Button::new("Undo  (Ctrl+Z)")).clicked() {
+                actions.push(Action::Undo);
+            }
+            if ui.add_enabled(r, egui::Button::new("Redo  (Ctrl+Y)")).clicked() {
+                actions.push(Action::Redo);
+            }
+        });
+        ui.menu_button("View", |ui| {
+            if ui.button("Zoom in  (Ctrl +)").clicked() {
+                self.zoom = (self.zoom * 1.2).min(6.0);
+            }
+            if ui.button("Zoom out  (Ctrl −)").clicked() {
+                self.zoom = (self.zoom / 1.2).max(0.25);
+            }
+            if ui.button("Actual size").clicked() {
+                self.zoom = 1.0;
+            }
+            if ui.button("Fit width").clicked() {
+                self.fit_width = true;
+            }
+            ui.separator();
+            let mut pref = ui.ctx().options(|o| o.theme_preference);
+            let before = pref;
+            ui.radio_value(&mut pref, egui::ThemePreference::System, "Match system");
+            ui.radio_value(&mut pref, egui::ThemePreference::Light, "Light mode");
+            ui.radio_value(&mut pref, egui::ThemePreference::Dark, "Dark mode");
+            if pref != before {
+                ui.ctx().set_theme(pref);
             }
         });
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            for (section, tools) in Tool::SECTIONS {
-                ui.add_space(8.0);
-                ui.label(RichText::new(*section).small().weak());
-                ui.add_space(2.0);
-                for &tool in *tools {
-                    let Some(&(_, icon, name)) = Tool::ALL.iter().find(|t| t.0 == tool) else { continue };
-                    let selected = self.tool == tool;
-                    let text = RichText::new(format!("{icon}  {name}")).size(14.0);
-                    let resp = ui.add_sized([ui.available_width(), 26.0], egui::Button::selectable(selected, text));
-                    if resp.clicked() && !selected {
-                        self.tool = tool;
-                        self.mode = Mode::None;
-                        self.privacy_report = None;
+        let p = theme::pal(ui);
+        theme::card(p).inner_margin(Margin::same(10)).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (si, (section, tools)) in Tool::SECTIONS.iter().enumerate() {
+                    let color = theme::section_color(si);
+                    ui.add_space(if si == 0 { 4.0 } else { 14.0 });
+                    ui.horizontal(|ui| {
+                        ui.add_space(4.0);
+                        theme::chip(ui, section, color);
+                    });
+                    ui.add_space(4.0);
+                    for &tool in *tools {
+                        let selected = self.tool == tool;
+                        if theme::tool_row(ui, tool.name(), selected, color).clicked() && !selected {
+                            self.tool = tool;
+                            self.mode = Mode::None;
+                            self.privacy_report = None;
+                        }
                     }
                 }
-            }
-            ui.add_space(10.0);
-            ui.label(RichText::new("100% offline · open source").small().weak());
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("100% offline · open source").small().weak());
+                });
+            });
         });
     }
 
     fn mode_button(&mut self, ui: &mut egui::Ui, mode: Mode, label: &str) {
-        if ui.add(egui::Button::selectable(self.mode == mode, label)).clicked() {
+        if ui.add(egui::Button::new(label).selected(self.mode == mode).frame(true)).clicked() {
             self.mode = if self.mode == mode { Mode::None } else { mode };
         }
     }
@@ -739,11 +837,23 @@ impl App {
         let bytes_len = bytes.len();
         let has_password = doc.password.is_some();
         let title = doc.title();
-        let name = Tool::ALL.iter().find(|t| t.0 == self.tool).map(|t| t.2).unwrap_or("");
-        ui.add_space(6.0);
-        ui.heading(name);
-        ui.separator();
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tool {
+        let (si, section) = Tool::SECTIONS.iter().enumerate().find(|(_, s)| s.1.contains(&self.tool)).map(|(i, s)| (i, s.0)).unwrap_or((0, ""));
+        let color = theme::section_color(si);
+        let p = theme::pal(ui);
+        egui::Frame::new()
+            .fill(color)
+            .corner_radius(CornerRadius { nw: 14, ne: 14, sw: 0, se: 0 })
+            .inner_margin(Margin { left: 20, right: 20, top: 16, bottom: 16 })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(RichText::new(section).font(theme::bold(11.0)).color(theme::INK));
+                ui.label(RichText::new(self.tool.name()).font(theme::bold(30.0)).color(theme::INK));
+            });
+        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
+        ui.painter().rect_filled(r, 0, p.line);
+        ui.visuals_mut().selection.bg_fill = color;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(Margin::same(18)).show(ui, |ui| match self.tool {
             Tool::Read => {
                 ui.label("Scroll to read. Ctrl + / Ctrl − to zoom.");
                 if !self.search_hits.is_empty() {
@@ -769,7 +879,7 @@ impl App {
             Tool::Organize => self.organize_panel(ui, actions, n),
             Tool::Combine => {
                 ui.label("Append other PDFs to the end of this document.");
-                if ui.button("➕ Add files…").clicked() {
+                if ui.button("+ Add files…").clicked() {
                     if let Some(files) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).pick_files() {
                         let others: Result<Vec<Vec<u8>>, _> = files.iter().map(std::fs::read).collect();
                         match others {
@@ -791,10 +901,10 @@ impl App {
             Tool::Comment => {
                 ui.label("Choose a comment type, then click or drag on the page.");
                 ui.horizontal_wrapped(|ui| {
-                    self.mode_button(ui, Mode::Note, "🗒 Sticky note");
-                    self.mode_button(ui, Mode::Highlight, "🖍 Highlight");
-                    self.mode_button(ui, Mode::Box, "▭ Box");
-                    self.mode_button(ui, Mode::TextBox, "🅰 Text box");
+                    self.mode_button(ui, Mode::Note, "Sticky note");
+                    self.mode_button(ui, Mode::Highlight, "Highlight");
+                    self.mode_button(ui, Mode::Box, "□ Box");
+                    self.mode_button(ui, Mode::TextBox, "Text box");
                 });
                 ui.add_space(6.0);
                 ui.label("Comment text:");
@@ -806,7 +916,7 @@ impl App {
                     ui.text_edit_singleline(&mut self.author);
                 });
                 ui.add_space(8.0);
-                if ui.button("🗑 Remove all comments").clicked() {
+                if ui.button("✕ Remove all comments").clicked() {
                     actions.push(Action::Edit("Removed all comments".into(), Box::new(annotate::remove_all)));
                 }
                 self.review_section(ui, actions, &bytes);
@@ -816,7 +926,7 @@ impl App {
                 ui.label("Pick a stamp, then click where it goes.");
                 for (i, (label, c)) in STANDARD_STAMPS.iter().enumerate() {
                     let text = RichText::new(*label).color(color32(*c)).strong();
-                    if ui.add(egui::Button::selectable(self.stamp == i && self.mode == Mode::Stamp, text)).clicked() {
+                    if ui.add(egui::Button::new(text).selected(self.stamp == i && self.mode == Mode::Stamp).frame(true)).clicked() {
                         self.stamp = i;
                         self.mode = Mode::Stamp;
                     }
@@ -830,15 +940,25 @@ impl App {
             Tool::Redact => {
                 ui.label("Drag over anything you want gone: names, passport numbers, faces, signatures.");
                 ui.add_space(4.0);
-                self.mode_button(ui, Mode::Redact, "⬛ Mark areas");
+                self.mode_button(ui, Mode::Redact, "Mark areas");
                 ui.add_space(6.0);
-                ui.label(format!("{} area(s) marked", self.redactions.len()));
+                if !self.redactions.is_empty() {
+                    theme::note_box(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.label(RichText::new(format!("{} MARKED", self.redactions.len())).font(theme::bold(11.0)));
+                        for (i, r) in self.redactions.iter().enumerate() {
+                            ui.label(RichText::new(format!("{:02}  Page {}", i + 1, r.page + 1)).font(theme::semibold(14.0)));
+                        }
+                    });
+                } else {
+                    ui.label(RichText::new("Nothing marked yet.").weak());
+                }
                 if ui.add_enabled(!self.redactions.is_empty(), egui::Button::new("↺ Clear marks")).clicked() {
                     self.redactions.clear();
                 }
                 ui.add(egui::Slider::new(&mut self.redact_dpi, 72.0..=300.0).text("quality (DPI)"));
                 ui.add_space(6.0);
-                let apply = ui.add_enabled(!self.redactions.is_empty(), egui::Button::new(RichText::new("Apply redactions").strong().color(Color32::WHITE)).fill(Color32::from_rgb(170, 30, 30)));
+                let apply = ui.add_enabled(!self.redactions.is_empty(), egui::Button::new(RichText::new("Apply redactions").font(theme::semibold(15.0)).color(theme::pal(ui).primary_fg)).fill(theme::pal(ui).primary_bg).min_size(Vec2::new(ui.available_width(), 44.0)));
                 if apply.clicked() {
                     let list = std::mem::take(&mut self.redactions);
                     let dpi = self.redact_dpi;
@@ -867,9 +987,9 @@ impl App {
                 ui.checkbox(&mut self.allow.modify, "Allow editing");
                 let ok = !self.pw1.is_empty() && self.pw1 == self.pw2;
                 if !self.pw2.is_empty() && self.pw1 != self.pw2 {
-                    ui.colored_label(Color32::LIGHT_RED, "Passwords don't match");
+                    ui.colored_label(theme::bad(ui), "Passwords don't match");
                 }
-                if ui.add_enabled(ok, egui::Button::new("🔒 Save protected copy…")).clicked() {
+                if ui.add_enabled(ok, egui::Button::new("Save protected copy…")).clicked() {
                     let (pw, allow) = (self.pw1.clone(), self.allow);
                     actions.push(Action::ExportCopy("Protected".into(), Box::new(move |b| security::protect(b, &pw, None, allow))));
                 }
@@ -885,7 +1005,7 @@ impl App {
                     ui.add(egui::Slider::new(&mut self.quality, 20..=95).text("image quality"));
                     ui.add(egui::Slider::new(&mut self.max_px, 600..=4000).text("max image size (px)"));
                 });
-                if ui.button("🗜 Compress").clicked() {
+                if ui.button("Compress").clicked() {
                     let opts = if self.lossless {
                         optimize::CompressOptions::lossless()
                     } else {
@@ -905,7 +1025,7 @@ impl App {
                     ui.label("Colour");
                     ui.color_edit_button_rgb(&mut self.color);
                 });
-                if ui.button("💧 Add to all pages").clicked() {
+                if ui.button("Add to all pages").clicked() {
                     let (t, c, o) = (self.watermark_text.clone(), self.color(), self.watermark_opacity);
                     actions.push(Action::Edit("Added watermark".into(), Box::new(move |b| overlay::watermark(b, &t, c, o, &[]))));
                 }
@@ -948,9 +1068,9 @@ impl App {
                         ui.add_space(6.0);
                         let w = i.privacy_warnings();
                         if w.is_empty() {
-                            ui.colored_label(Color32::LIGHT_GREEN, "✔ No hidden metadata, scripts or attachments found.");
+                            ui.colored_label(theme::good(ui), "✓ No hidden metadata, scripts or attachments found.");
                         } else {
-                            ui.colored_label(Color32::from_rgb(255, 190, 80), "This file carries hidden information:");
+                            ui.colored_label(theme::warn(ui), "This file carries hidden information:");
                             for w in w {
                                 ui.label(format!("• {w}"));
                             }
@@ -961,7 +1081,7 @@ impl App {
                     }
                 }
                 ui.add_space(8.0);
-                if ui.button("🛡 Remove hidden information").clicked() {
+                if ui.button("Remove hidden information").clicked() {
                     match privacy::sanitize(&bytes, privacy::SanitizeOptions::default()) {
                         Ok((out, report)) => {
                             self.privacy_report = Some(report.to_string());
@@ -977,7 +1097,7 @@ impl App {
             Tool::Export => {
                 ui.add(egui::Slider::new(&mut self.export_dpi, 72.0..=600.0).text("DPI"));
                 ui.checkbox(&mut self.export_jpeg, "JPEG instead of PNG");
-                if ui.button("🖼 Export all pages as images…").clicked() {
+                if ui.button("Export all pages as images…").clicked() {
                     if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                         let fmt = if self.export_jpeg { ExportFormat::Jpeg { quality: 90 } } else { ExportFormat::Png };
                         let stem = title.trim_end_matches(".pdf").to_string();
@@ -993,7 +1113,7 @@ impl App {
                         }
                     }
                 }
-                if ui.button("📝 Export text (.txt)…").clicked() {
+                if ui.button("Export text (.txt)…").clicked() {
                     if let Some(p) = rfd::FileDialog::new().add_filter("Text", &["txt"]).set_file_name("document.txt").save_file() {
                         let res = text::extract(&bytes, &[])
                             .map(|pages| pages.iter().enumerate().map(|(i, t)| format!("--- page {} ---\n{}\n", i + 1, t)).collect::<String>())
@@ -1009,7 +1129,7 @@ impl App {
             }
             Tool::Compare => {
                 ui.label("Compare the text of this document with another version.");
-                if ui.button("⚖ Choose other file…").clicked() {
+                if ui.button("Choose other file…").clicked() {
                     if let Some(p) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).pick_file() {
                         match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|o| text::compare(&bytes, &o).map_err(|e| e.to_string())) {
                             Ok(c) => self.compare_result = Some(c),
@@ -1019,14 +1139,14 @@ impl App {
                 }
                 if let Some(c) = &self.compare_result {
                     if c.identical() {
-                        ui.colored_label(Color32::LIGHT_GREEN, "✔ The text is identical.");
+                        ui.colored_label(theme::good(ui), "✓ The text is identical.");
                     } else {
                         ui.label(format!("Pages: {} vs {} · {} added, {} removed lines", c.pages_a, c.pages_b, c.inserted_lines, c.deleted_lines));
                         for line in c.diff.lines() {
                             let col = match line.chars().next() {
-                                Some('+') => Color32::LIGHT_GREEN,
-                                Some('-') => Color32::LIGHT_RED,
-                                Some('@') => Color32::LIGHT_BLUE,
+                                Some('+') => theme::good(ui),
+                                Some('-') => theme::bad(ui),
+                                Some('@') => theme::pal(ui).link,
                                 _ => ui.visuals().weak_text_color(),
                             };
                             ui.label(RichText::new(line).monospace().small().color(col));
@@ -1064,45 +1184,45 @@ impl App {
         let sel: Vec<usize> = self.selection.iter().copied().collect();
         let has = !sel.is_empty();
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(has, egui::Button::new("⟲ Left")).clicked() {
+            if ui.add_enabled(has, egui::Button::new("↺ Left")).clicked() {
                 let s = sel.clone();
                 actions.push(Action::Edit("Rotated".into(), Box::new(move |b| pages::rotate(b, &s, 270))));
             }
-            if ui.add_enabled(has, egui::Button::new("⟳ Right")).clicked() {
+            if ui.add_enabled(has, egui::Button::new("↻ Right")).clicked() {
                 let s = sel.clone();
                 actions.push(Action::Edit("Rotated".into(), Box::new(move |b| pages::rotate(b, &s, 90))));
             }
-            if ui.add_enabled(has && sel.len() < n, egui::Button::new("🗑 Delete")).clicked() {
+            if ui.add_enabled(has && sel.len() < n, egui::Button::new("✕ Delete")).clicked() {
                 let s = sel.clone();
                 actions.push(Action::Edit(format!("Deleted {} page(s)", s.len()), Box::new(move |b| pages::delete(b, &s))));
                 self.selection.clear();
             }
-            if ui.add_enabled(has, egui::Button::new("⏶ Earlier")).clicked() {
+            if ui.add_enabled(has, egui::Button::new("↑ Earlier")).clicked() {
                 let order = move_pages(n, &self.selection, true);
                 self.selection = self.selection.iter().map(|&p| order.iter().position(|&o| o == p).unwrap_or(p)).collect();
                 actions.push(Action::Edit("Moved pages".into(), Box::new(move |b| pages::reorder(b, &order))));
             }
-            if ui.add_enabled(has, egui::Button::new("⏷ Later")).clicked() {
+            if ui.add_enabled(has, egui::Button::new("↓ Later")).clicked() {
                 let order = move_pages(n, &self.selection, false);
                 self.selection = self.selection.iter().map(|&p| order.iter().position(|&o| o == p).unwrap_or(p)).collect();
                 actions.push(Action::Edit("Moved pages".into(), Box::new(move |b| pages::reorder(b, &order))));
             }
-            if ui.add_enabled(has, egui::Button::new("⧉ Duplicate")).clicked() {
+            if ui.add_enabled(has, egui::Button::new("Duplicate")).clicked() {
                 let mut order: Vec<usize> = (0..n).collect();
                 for &p in sel.iter().rev() {
                     order.insert(p + 1, p);
                 }
                 actions.push(Action::Edit("Duplicated pages".into(), Box::new(move |b| pages::reorder(b, &order))));
             }
-            if ui.add_enabled(has, egui::Button::new("📄 Extract to new file…")).clicked() {
+            if ui.add_enabled(has, egui::Button::new("Extract to new file…")).clicked() {
                 let s = sel.clone();
                 actions.push(Action::ExportCopy("Extracted pages".into(), Box::new(move |b| pages::extract(b, &s))));
             }
-            if ui.button("➕ Blank page").clicked() {
+            if ui.button("+ Blank page").clicked() {
                 let at = sel.first().map(|p| p + 1).unwrap_or(n);
                 actions.push(Action::Edit("Inserted blank page".into(), Box::new(move |b| pages::insert_blank(b, at))));
             }
-            if ui.button("📥 Insert PDF…").clicked() {
+            if ui.button("Insert PDF…").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).pick_file() {
                     if let Ok(other) = std::fs::read(&p) {
                         let at = sel.first().map(|p| p + 1).unwrap_or(n);
@@ -1122,7 +1242,7 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.add(egui::DragValue::new(&mut self.split_every).range(1..=1000).prefix("Split every ").suffix(" page(s)"));
-            if ui.button("✂ Split…").clicked() {
+            if ui.button("Split…").clicked() {
                 if let (Some(dir), Some(doc)) = (rfd::FileDialog::new().pick_folder(), &self.doc) {
                     let stem = doc.title().trim_end_matches(".pdf").to_string();
                     let res = pages::split_every(&doc.bytes, self.split_every).map_err(|e| e.to_string()).and_then(|parts| {
@@ -1164,7 +1284,7 @@ impl App {
                     } else {
                         ui.painter().rect_filled(inner, 2.0, Color32::from_gray(200));
                     }
-                    let stroke = if selected { Stroke::new(3.0, Color32::from_rgb(80, 160, 255)) } else { Stroke::new(1.0, Color32::from_gray(90)) };
+                    let stroke = if selected { Stroke::new(3.0, theme::PINK) } else { Stroke::new(1.0, theme::pal(ui).line) };
                     ui.painter().rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Inside);
                     if resp.clicked() {
                         if !self.selection.remove(&i) {
@@ -1207,7 +1327,7 @@ impl App {
                     ui.end_row();
                 }
             });
-            if ui.button("✔ Apply form values").clicked() {
+            if ui.button("✓ Apply form values").clicked() {
                 let values: Vec<(String, String)> = self
                     .form_values
                     .iter()
@@ -1227,16 +1347,16 @@ impl App {
             ui.color_edit_button_rgb(&mut self.color);
         });
         ui.horizontal_wrapped(|ui| {
-            self.mode_button(ui, Mode::PlaceText, "🅰 Place text");
-            self.mode_button(ui, Mode::PlaceDate, "📅 Place today's date");
+            self.mode_button(ui, Mode::PlaceText, "Place text");
+            self.mode_button(ui, Mode::PlaceDate, "Place today's date");
         });
         ui.separator();
         ui.label(RichText::new("Signature").strong());
         ui.horizontal_wrapped(|ui| {
-            if ui.button("✍ Draw signature…").clicked() {
+            if ui.button("Draw signature…").clicked() {
                 self.signature_pad.open = true;
             }
-            if ui.button("🖼 Use image…").clicked() {
+            if ui.button("Use image…").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file() {
                     match std::fs::read(&p) {
                         Ok(b) => {
@@ -1302,10 +1422,17 @@ impl App {
 
     fn page_view(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let ppp = ui.ctx().pixels_per_point();
-        let zoom = self.zoom;
         let mode = self.mode;
         let scroll_to = self.scroll_to.take();
         let ctx = ui.ctx().clone();
+        let pal = theme::pal(ui);
+        if self.fit_width {
+            self.fit_width = false;
+            if let Some(w) = self.doc.as_ref().and_then(|d| d.sizes.iter().map(|s| s.0).reduce(f32::max)) {
+                self.zoom = ((ui.available_width() - 80.0) / w).clamp(0.25, 2.0);
+            }
+        }
+        let zoom = self.zoom;
         let Some(doc) = &mut self.doc else { return };
         let mut renders = 0;
         let mut first_visible = None;
@@ -1336,7 +1463,7 @@ impl App {
                             ctx.request_repaint();
                         }
                         let p = ui.painter();
-                        p.rect_filled(rect.translate(Vec2::new(2.0, 3.0)), 0.0, Color32::from_black_alpha(90));
+                        p.rect_filled(rect.translate(pal.page_shadow.0), 4, pal.page_shadow.1);
                         match doc.textures.get(&i) {
                             Some((_, t)) => {
                                 p.image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
@@ -1345,6 +1472,7 @@ impl App {
                                 p.rect_filled(rect, 0.0, Color32::WHITE);
                             }
                         }
+                        p.rect_stroke(rect, 0, pal.page_stroke, egui::StrokeKind::Outside);
                     }
                     let to_view = |pos: Pos2| ((pos.x - rect.left()) / zoom, (pos.y - rect.top()) / zoom);
                     // Interaction.
@@ -1366,7 +1494,7 @@ impl App {
                                     let r = Rect::from_two_pos(start, cur).intersect(rect);
                                     let fill = if mode == Mode::Redact { Color32::from_black_alpha(140) } else { Color32::from_rgba_unmultiplied(80, 160, 255, 50) };
                                     ui.painter().rect_filled(r, 0.0, fill);
-                                    ui.painter().rect_stroke(r, 0.0, Stroke::new(1.5, Color32::from_rgb(220, 60, 60)), egui::StrokeKind::Inside);
+                                    ui.painter().rect_stroke(r, 0.0, Stroke::new(3.0, theme::PINK), egui::StrokeKind::Outside);
                                 }
                             }
                             if pi == i && resp.drag_stopped() {
@@ -1391,14 +1519,16 @@ impl App {
                     // Pending redactions.
                     for r in self.redactions.iter().filter(|r| r.page == i) {
                         let rr = Rect::from_min_size(rect.min + Vec2::new(r.rect.x, r.rect.y) * zoom, Vec2::new(r.rect.w, r.rect.h) * zoom);
-                        ui.painter().rect_filled(rr, 0.0, Color32::from_black_alpha(170));
-                        ui.painter().rect_stroke(rr, 0.0, Stroke::new(2.0, Color32::from_rgb(230, 50, 50)), egui::StrokeKind::Inside);
+                        ui.painter().rect_filled(rr, 0.0, theme::INK);
+                        ui.painter().rect_stroke(rr.expand(2.0), 2, Stroke::new(3.0, theme::PINK), egui::StrokeKind::Outside);
                     }
                     panels::draw_measurements(&self.x, ui.painter(), rect.min, zoom, i);
                     // Search highlights (page-level marker).
                     if self.search_hits.iter().any(|h| h.page == i) {
                         ui.painter().circle_filled(rect.right_top() + Vec2::new(-12.0, 12.0), 6.0, Color32::from_rgb(255, 200, 0));
                     }
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(format!("Page {} of {}", i + 1, doc.sizes.len())).small().weak());
                     ui.add_space(PAGE_GAP);
                 }
             });
@@ -1414,20 +1544,30 @@ impl App {
     }
 
     fn home(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let p = theme::pal(ui);
         ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.22);
-            ui.label(RichText::new("Folium").size(44.0).strong());
-            ui.label(RichText::new("A private PDF editor. Your documents never leave this computer.").size(16.0).weak());
-            ui.add_space(24.0);
-            if ui.add_sized([220.0, 40.0], egui::Button::new(RichText::new("📂  Open a PDF").size(16.0))).clicked() {
-                actions.push(Action::Open);
-            }
-            ui.add_space(8.0);
-            if ui.add_sized([220.0, 34.0], egui::Button::new("🖼  Create PDF from images")).clicked() {
-                actions.push(Action::CreateFromImages);
-            }
-            ui.add_space(16.0);
-            ui.label(RichText::new("…or drop a PDF or image anywhere in this window").weak());
+            ui.add_space((ui.available_height() * 0.2).max(24.0));
+            ui.label(RichText::new("folium").font(theme::bold(84.0)));
+            ui.label(RichText::new("A private PDF editor. Your documents never leave this computer.").size(18.0).color(p.weak));
+            ui.add_space(18.0);
+            let chips = [("OFFLINE", theme::GREEN), ("OPEN SOURCE", theme::BLUE), ("NO ACCOUNTS", theme::PINK), ("AES-256", theme::ORANGE)];
+            ui.allocate_ui_with_layout(Vec2::new(400.0, 26.0), egui::Layout::left_to_right(Align::Center), |ui| {
+                for (t, c) in chips {
+                    theme::chip(ui, t, c);
+                }
+            });
+            ui.add_space(28.0);
+            ui.allocate_ui(Vec2::new(300.0, 120.0), |ui| {
+                if theme::primary(ui, "Open a PDF").clicked() {
+                    actions.push(Action::Open);
+                }
+                ui.add_space(4.0);
+                if ui.add_sized([ui.available_width(), 44.0], egui::Button::new(RichText::new("Create PDF from images").font(theme::semibold(15.0)))).clicked() {
+                    actions.push(Action::CreateFromImages);
+                }
+            });
+            ui.add_space(14.0);
+            ui.label(RichText::new("…or drop a PDF or image anywhere in this window").color(p.weak));
         });
     }
 
@@ -1436,7 +1576,7 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         egui::Modal::new(egui::Id::unique("password")).show(ctx, |ui| {
-            ui.heading("🔒 Password required");
+            ui.heading("Password required");
             ui.label(format!("{} is protected.", prompt.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
             let r = ui.add(egui::TextEdit::singleline(&mut prompt.input).password(true).hint_text("Password"));
             r.request_focus();
@@ -1444,7 +1584,7 @@ impl App {
                 submit = true;
             }
             if let Some(e) = &prompt.error {
-                ui.colored_label(Color32::LIGHT_RED, e);
+                ui.colored_label(theme::bad(ui), e);
             }
             ui.horizontal(|ui| {
                 if ui.button("Open").clicked() {
@@ -1486,31 +1626,53 @@ impl eframe::App for App {
         let mut actions = Vec::new();
         self.shortcuts(&ctx, &mut actions);
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &mut actions));
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(&self.status).small());
-                if self.mode != Mode::None {
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(format!("Tool: {:?}  (Esc to stop)", self.mode)).small().color(Color32::from_rgb(120, 180, 255)));
-                    });
-                }
+        let p = theme::pal(ui);
+        let gap = 14i8;
+        egui::Panel::top("menu")
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: gap, right: gap, top: gap, bottom: 0 }))
+            .show(ui, |ui| self.top_bar(ui, &mut actions));
+        egui::Panel::bottom("status")
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 6, bottom: 8 }))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    theme::chip(ui, "OFFLINE", theme::GREEN);
+                    ui.label(RichText::new(&self.status).small().color(p.weak));
+                    if self.mode != Mode::None {
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new("Esc to stop").small().color(p.weak));
+                            theme::chip(ui, &format!("TOOL: {:?}", self.mode).to_uppercase(), theme::PINK);
+                        });
+                    }
+                });
             });
-        });
         if self.doc.is_some() {
-            egui::Panel::left("tools").resizable(false).exact_size(190.0).show(ui, |ui| self.sidebar(ui));
-            if self.tool != Tool::Read || !self.search_hits.is_empty() || self.doc.as_ref().is_some_and(|d| !d.bytes.is_empty()) {
-                egui::Panel::right("options").resizable(true).default_size(300.0).min_size(240.0).show(ui, |ui| self.tool_panel(ui, &mut actions));
-            }
+            egui::Panel::left("tools")
+                .resizable(false)
+                .exact_size(236.0)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: gap, right: 0, top: gap, bottom: 0 }))
+                .show(ui, |ui| self.sidebar(ui));
+            egui::Panel::right("options")
+                .resizable(true)
+                .default_size(330.0)
+                .min_size(270.0)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: 0, right: gap, top: gap, bottom: 0 }))
+                .show(ui, |ui| theme::card(p).show(ui, |ui| self.tool_panel(ui, &mut actions)));
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(Color32::from_gray(48)))
+            .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: gap, right: gap, top: gap, bottom: 0 }))
             .show(ui, |ui| {
-                if self.doc.is_some() {
-                    self.page_view(ui, &mut actions);
-                } else {
-                    self.home(ui, &mut actions);
-                }
+                egui::Frame::new().fill(p.canvas).corner_radius(16).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    if self.doc.is_some() {
+                        self.page_view(ui, &mut actions);
+                    } else {
+                        self.home(ui, &mut actions);
+                    }
+                });
             });
 
         self.poll_jobs(&ctx);

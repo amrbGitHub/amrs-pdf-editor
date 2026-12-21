@@ -1,6 +1,7 @@
 //! Panels for editing, forms, certificates, OCR, measuring, media,
 //! JavaScript, standards, print production, search index and guided actions.
 
+use crate::theme;
 use super::{truncate, Action, App, Mode};
 use crate::util::human_size;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, RichText, Stroke, TextureHandle, Vec2};
@@ -125,7 +126,7 @@ const FIELD_KINDS: [&str; 5] = ["Text", "Multi-line text", "Checkbox", "Dropdown
 
 fn heading(ui: &mut egui::Ui, s: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(s).strong());
+    ui.label(RichText::new(s).font(theme::semibold(15.0)));
 }
 
 fn note(ui: &mut egui::Ui, s: &str) {
@@ -335,7 +336,7 @@ impl App {
             ui.add(egui::DragValue::new(&mut self.font_size).range(4.0..=72.0).suffix(" pt"));
             ui.color_edit_button_rgb(&mut self.color);
         });
-        self.mode_button(ui, Mode::Retype, "▭ Drag over the text to replace");
+        self.mode_button(ui, Mode::Retype, "□ Drag over the text to replace");
         note(ui, "Covers the area with white and types the new text on top. Works on scans too.");
         ui.separator();
         heading(ui, "Links");
@@ -346,7 +347,7 @@ impl App {
             let n = self.doc.as_ref().map(|d| d.sizes.len()).unwrap_or(1);
             ui.add_enabled(self.x.link_to_page, egui::DragValue::new(&mut self.x.link_page).range(1..=n));
         });
-        self.mode_button(ui, Mode::Link, "🔗 Drag to add a link");
+        self.mode_button(ui, Mode::Link, "Drag to add a link");
         let links = self.x.cache.links.get_or_insert_with(|| edit::list_links(bytes).unwrap_or_default());
         for l in links.iter() {
             let t = match &l.target {
@@ -360,7 +361,7 @@ impl App {
         ui.separator();
         heading(ui, "Crop pages");
         ui.checkbox(&mut self.x.crop_all, "Apply to all pages");
-        self.mode_button(ui, Mode::Crop, "✂ Drag the area to keep");
+        self.mode_button(ui, Mode::Crop, "Drag the area to keep");
     }
 
     pub(super) fn forms_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -382,14 +383,14 @@ impl App {
                 ui.end_row();
             }
         });
-        self.mode_button(ui, Mode::AddField, "➕ Drag on the page to place it");
+        self.mode_button(ui, Mode::AddField, "+ Drag on the page to place it");
         note(ui, "Signature fields mark where someone should sign with a digital ID (see “Certificates”).");
         ui.separator();
         heading(ui, &format!("Fields ({})", self.form_values.len()));
         let mut remove = None;
         for (f, _) in &self.form_values {
             ui.horizontal(|ui| {
-                if ui.small_button("🗑").on_hover_text("Remove field").clicked() {
+                if ui.small_button("✕").on_hover_text("Remove field").clicked() {
                     remove = Some(f.name.clone());
                 }
                 ui.label(format!("{} · {:?}", truncate(&f.name, 28), f.kind));
@@ -433,13 +434,13 @@ impl App {
         let _ = actions;
         heading(ui, "Your digital ID");
         if let Some(s) = &self.x.signer {
-            ui.colored_label(Color32::LIGHT_GREEN, format!("✔ Signing as {}", s.name));
+            ui.colored_label(theme::good(ui), format!("✓ Signing as {}", s.name));
             if ui.small_button("Use a different ID").clicked() {
                 self.x.signer = None;
             }
         } else {
             ui.add(egui::TextEdit::singleline(&mut self.x.id_password).password(true).hint_text("ID password"));
-            if ui.button("📂 Open digital ID (.p12 / .pfx)…").clicked() {
+            if ui.button("Open digital ID (.p12 / .pfx)…").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Digital ID", &["p12", "pfx"]).pick_file() {
                     match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|d| Signer::from_pkcs12(&d, &self.x.id_password).map_err(|e| e.to_string())) {
                         Ok(s) => {
@@ -493,11 +494,11 @@ impl App {
         let mut todo = None;
         ui.add_enabled_ui(has, |ui| {
             for (f, p) in &empty {
-                if ui.button(format!("🔏 Sign field “{f}” (page {})", p + 1)).clicked() {
+                if ui.button(format!("Sign field “{f}” (page {})", p + 1)).clicked() {
                     todo = Some(SignOptions { field: Some(f.clone()), ..self.sign_options() });
                 }
             }
-            self.mode_button(ui, Mode::SignBox, "▭ Drag to place a visible signature");
+            self.mode_button(ui, Mode::SignBox, "□ Drag to place a visible signature");
             if ui.button("Sign invisibly").clicked() {
                 todo = Some(self.sign_options());
             }
@@ -509,14 +510,14 @@ impl App {
         ui.separator();
         heading(ui, &format!("Signatures in this document ({})", sigs.len()));
         for s in &sigs {
-            let (c, t) = if s.valid { (Color32::LIGHT_GREEN, "✔ Valid") } else { (Color32::LIGHT_RED, "✖ Invalid") };
+            let (c, t) = if s.valid { (theme::good(ui), "✓ Valid") } else { (theme::bad(ui), "✕ Invalid") };
             ui.colored_label(c, format!("{t}: {}", if s.signer.is_empty() { "unknown signer" } else { &s.signer }));
             let date = s.signed_at.trim_start_matches("D:");
             if date.len() >= 12 {
                 note(ui, &format!("{}-{}-{} {}:{} UTC {}", &date[0..4], &date[4..6], &date[6..8], &date[8..10], &date[10..12], if s.reason.is_empty() { String::new() } else { format!("· {}", s.reason) }));
             }
             if let Some(p) = &s.problem {
-                ui.label(RichText::new(p).color(Color32::LIGHT_RED).small());
+                ui.label(RichText::new(p).color(theme::bad(ui)).small());
             }
             if s.modified_after {
                 note(ui, "The file was changed or signed again after this signature.");
@@ -541,7 +542,7 @@ impl App {
         ui.add_space(4.0);
         ui.label(RichText::new(format!("Models: {}", ocr::model_source(self.x.ocr_dir.as_deref()))).small());
         if !present {
-            ui.colored_label(Color32::from_rgb(255, 190, 80), "OCR models not found");
+            ui.colored_label(theme::warn(ui), "OCR models not found");
             note(ui, "Put text-detection.onnx and text-recognition.onnx in the chosen folder. The ocrs project publishes them at:");
             for (_, url) in ocr::MODEL_URLS {
                 ui.hyperlink_to(RichText::new(url).small(), url);
@@ -556,7 +557,7 @@ impl App {
             if self.x.ocr_dir.is_some() && ui.button("Use built-in models").clicked() {
                 self.x.ocr_dir = None;
             }
-            if ui.button("📂 Models folder").on_hover_text("Models placed here replace the built-in ones").clicked() {
+            if ui.button("Models folder").on_hover_text("Models placed here replace the built-in ones").clicked() {
                 open_in_file_manager(&ocr::default_model_dir());
             }
         });
@@ -571,7 +572,7 @@ impl App {
                 ui.spinner();
                 ui.label("Recognising text…");
             });
-        } else if ui.add_enabled(present, egui::Button::new("🔎 Recognise text")).clicked() {
+        } else if ui.add_enabled(present, egui::Button::new("⌕ Recognise text")).clicked() {
             let Some(doc) = &self.doc else { return };
             let (bytes, dir, dpi, force) = (doc.bytes.clone(), self.x.ocr_dir.clone(), self.x.ocr_dpi, self.x.ocr_force);
             let (tx, rx) = mpsc::channel();
@@ -588,8 +589,8 @@ impl App {
 
     pub(super) fn measure_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         ui.horizontal_wrapped(|ui| {
-            self.mode_button(ui, Mode::MeasureDistance, "📏 Distance");
-            self.mode_button(ui, Mode::MeasureArea, "▭ Area");
+            self.mode_button(ui, Mode::MeasureDistance, "Distance");
+            self.mode_button(ui, Mode::MeasureArea, "□ Area");
         });
         note(ui, "Drag on the page to measure.");
         ui.horizontal(|ui| {
@@ -609,7 +610,7 @@ impl App {
         let mut remove = None;
         for (i, m) in self.x.measurements.iter().enumerate() {
             ui.horizontal(|ui| {
-                if ui.small_button("🗑").clicked() {
+                if ui.small_button("✕").clicked() {
                     remove = Some(i);
                 }
                 if ui.link(format!("p{} · {}", m.page + 1, self.x.measure_label(m))).clicked() {
@@ -659,7 +660,7 @@ impl App {
         self.sync_cache(bytes);
         note(ui, "Embed video, audio, spreadsheets, source files, anything. They travel inside the PDF.");
         ui.horizontal_wrapped(|ui| {
-            if ui.button("📎 Attach to document…").clicked() {
+            if ui.button("Attach to document…").clicked() {
                 if let Some(files) = rfd::FileDialog::new().pick_files() {
                     let mut items = Vec::new();
                     for f in files {
@@ -680,7 +681,7 @@ impl App {
                     ));
                 }
             }
-            if ui.button("📌 Attach at a spot on a page…").clicked() {
+            if ui.button("Attach at a spot on a page…").clicked() {
                 if let Some(f) = rfd::FileDialog::new().pick_file() {
                     match std::fs::read(&f) {
                         Ok(d) => {
@@ -698,7 +699,7 @@ impl App {
         heading(ui, &format!("Attachments ({})", list.len()));
         for a in list {
             ui.horizontal(|ui| {
-                if ui.small_button("💾").on_hover_text("Save to disk").clicked() {
+                if ui.small_button("↓").on_hover_text("Save to disk").clicked() {
                     match attachments::extract(bytes, &a.name) {
                         Ok(d) => {
                             let ext = Path::new(&a.name).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
@@ -707,7 +708,7 @@ impl App {
                         Err(e) => self.error = Some(e.to_string()),
                     }
                 }
-                if ui.small_button("🗑").on_hover_text("Remove").clicked() {
+                if ui.small_button("✕").on_hover_text("Remove").clicked() {
                     let n = a.name.clone();
                     actions.push(Action::Edit(format!("Removed {n}"), Box::new(move |b| attachments::remove(b, &n))));
                 }
@@ -724,14 +725,14 @@ impl App {
         let scripts = self.x.cache.scripts.get_or_insert_with(|| javascript::list(bytes).unwrap_or_default()).clone();
         heading(ui, &format!("Scripts in this document ({})", scripts.len()));
         if scripts.is_empty() {
-            ui.colored_label(Color32::LIGHT_GREEN, "✔ No JavaScript");
+            ui.colored_label(theme::good(ui), "✓ No JavaScript");
         }
         for (i, s) in scripts.iter().enumerate() {
             egui::CollapsingHeader::new(&s.location).id_salt(("js", i)).show(ui, |ui| {
                 ui.label(RichText::new(truncate(&s.code, 4000)).monospace().small());
             });
         }
-        if !scripts.is_empty() && ui.button("🗑 Remove all JavaScript").clicked() {
+        if !scripts.is_empty() && ui.button("✕ Remove all JavaScript").clicked() {
             actions.push(Action::Edit("Removed JavaScript".into(), Box::new(javascript::remove_all)));
         }
         ui.separator();
@@ -753,7 +754,7 @@ impl App {
         let passed = checks.iter().filter(|c| c.passed).count();
         heading(ui, &format!("Accessibility check: {passed} of {} passed", checks.len()));
         for c in &checks {
-            let (col, mark) = if c.passed { (Color32::LIGHT_GREEN, "✔") } else if c.fixable { (Color32::from_rgb(255, 190, 80), "!") } else { (Color32::LIGHT_RED, "✖") };
+            let (col, mark) = if c.passed { (theme::good(ui), "✓") } else if c.fixable { (theme::warn(ui), "!") } else { (theme::bad(ui), "✕") };
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(col, format!("{mark} {}", c.name));
             });
@@ -771,7 +772,7 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut self.x.a11y_title).hint_text("if missing"));
             ui.end_row();
         });
-        if ui.button("♿ Apply fixes").clicked() {
+        if ui.button("Apply fixes").clicked() {
             let (l, t) = (self.x.a11y_lang.clone(), if self.x.a11y_title.is_empty() { self.stem() } else { self.x.a11y_title.clone() });
             actions.push(Action::Edit("Applied accessibility fixes".into(), Box::new(move |b| accessibility::fix(b, &l, &t))));
         }
@@ -783,14 +784,14 @@ impl App {
         heading(ui, "PDF/A-2b (long-term archiving)");
         let issues = self.x.cache.pdfa.get_or_insert_with(|| pdfa::check(bytes).unwrap_or_default()).clone();
         if issues.is_empty() {
-            ui.colored_label(Color32::LIGHT_GREEN, "✔ No PDF/A issues found");
+            ui.colored_label(theme::good(ui), "✓ No PDF/A issues found");
         } else {
             for i in &issues {
                 ui.label(RichText::new(format!("• {}", i.detail)).small());
             }
         }
         ui.checkbox(&mut self.x.pdfa_raster, "Convert pages with non-embedded fonts to images");
-        if ui.button("🏛 Convert to PDF/A-2b").clicked() {
+        if ui.button("Convert to PDF/A-2b").clicked() {
             let opts = pdfa::PdfaOptions { rasterize_unembedded: self.x.pdfa_raster };
             actions.push(Action::Edit("Converted to PDF/A-2b".into(), Box::new(move |b| pdfa::convert(b, opts).map(|(o, _)| o))));
         }
@@ -824,7 +825,7 @@ impl App {
                 }
                 ui.label(format!("Transparency: {}", if r.transparency { "yes" } else { "no" }));
                 for w in &r.warnings {
-                    ui.colored_label(Color32::from_rgb(255, 190, 80), format!("⚠ {w}"));
+                    ui.colored_label(theme::warn(ui), format!("⚠ {w}"));
                 }
             }
             Err(e) => {
@@ -839,7 +840,7 @@ impl App {
                 let b = self.x.bleed_mm;
                 actions.push(Action::Edit("Set trim and bleed boxes".into(), Box::new(move |d| preflight::set_boxes(d, &[], None, b))));
             }
-            if ui.button("✂ Add crop marks").clicked() {
+            if ui.button("Add crop marks").clicked() {
                 let b = self.x.bleed_mm;
                 actions.push(Action::Edit("Added crop marks".into(), Box::new(move |d| preflight::add_crop_marks(d, b))));
             }
@@ -848,7 +849,7 @@ impl App {
 
     pub(super) fn index_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         note(ui, "Index a folder of PDFs once, then search all of them instantly. The index is saved as a hidden file in that folder.");
-        if ui.button("📁 Choose folder and index…").clicked() {
+        if ui.button("Choose folder and index…").clicked() {
             if let Some(d) = rfd::FileDialog::new().pick_folder() {
                 let mut idx = index::Index::open(&d);
                 match idx.update() {
@@ -896,7 +897,7 @@ impl App {
                 }
             }
             Err(e) => {
-                ui.colored_label(Color32::LIGHT_RED, e.to_string());
+                ui.colored_label(theme::bad(ui), e.to_string());
             }
         }
         ui.collapsing("Available steps", |ui| {
@@ -941,7 +942,7 @@ impl App {
         heading(ui, "Send for comments");
         note(ui, "Send the PDF to reviewers. Each reviewer can send back the PDF or a small .xfdf file with just their comments. Import them all here.");
         ui.horizontal_wrapped(|ui| {
-            if ui.button("📤 Export comments (.xfdf)…").clicked() {
+            if ui.button("Export comments (.xfdf)…").clicked() {
                 match xfdf::export(bytes) {
                     Ok(x) => {
                         let name = format!("{}-comments.xfdf", self.stem());
@@ -950,7 +951,7 @@ impl App {
                     Err(e) => self.error = Some(e.to_string()),
                 }
             }
-            if ui.button("📥 Import reviewers' comments…").clicked() {
+            if ui.button("Import reviewers' comments…").clicked() {
                 if let Some(files) = rfd::FileDialog::new().add_filter("Comments", &["xfdf", "pdf"]).pick_files() {
                     let mut sources = Vec::new();
                     for f in files {
@@ -988,19 +989,19 @@ impl App {
         heading(ui, "Documents");
         ui.horizontal_wrapped(|ui| {
             let stem = self.stem();
-            if ui.button("📄 Word (.docx)…").clicked() {
+            if ui.button("Word (.docx)…").clicked() {
                 match export::to_docx(bytes) {
                     Ok(d) => self.save_file(&format!("{stem}.docx"), ("Word", &["docx"]), &d),
                     Err(e) => self.error = Some(e.to_string()),
                 }
             }
-            if ui.button("🌐 HTML…").clicked() {
+            if ui.button("HTML…").clicked() {
                 match export::to_html(bytes, &stem, true) {
                     Ok(d) => self.save_file(&format!("{stem}.html"), ("HTML", &["html"]), d.as_bytes()),
                     Err(e) => self.error = Some(e.to_string()),
                 }
             }
-            if ui.button("Ⓜ Markdown…").clicked() {
+            if ui.button("Markdown…").clicked() {
                 match export::to_markdown(bytes) {
                     Ok(d) => self.save_file(&format!("{stem}.md"), ("Markdown", &["md"]), d.as_bytes()),
                     Err(e) => self.error = Some(e.to_string()),
@@ -1015,7 +1016,7 @@ impl App {
         ui.separator();
         heading(ui, "Visual comparison");
         note(ui, "Highlights every changed pixel of the current page in red. Use it for drawings, scans and layout changes.");
-        if ui.button("🖼 Compare this page with another file…").clicked() {
+        if ui.button("Compare this page with another file…").clicked() {
             if let Some(p) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).pick_file() {
                 let page = self.current_page;
                 let res = std::fs::read(&p).map_err(|e| e.to_string()).and_then(|o| {
