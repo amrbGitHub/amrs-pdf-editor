@@ -2,7 +2,7 @@
 # Usage:  powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 [-Exe path\to\amrpdf-app.exe] [-Uninstall]
 # Windows does not let programs make themselves the default; the script opens
 # Settings on this app's page, where one click on "Set default" finishes it.
-param([string]$Exe, [switch]$Uninstall)
+param([string]$Exe, [switch]$Uninstall, [switch]$NoSettings)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $name = "Amr's PDF Editor"
@@ -31,15 +31,19 @@ if (-not (Test-Path $Exe)) { throw "App not found at $Exe. Build it first: cargo
 New-Item -ItemType Directory -Force $dir | Out-Null
 $app = Join-Path $dir 'amrpdf-app.exe'
 $ico = Join-Path $dir 'amrpdf.ico'
+$fileIco = Join-Path $dir 'pdf-file.ico'
 Copy-Item $Exe $app -Force
+$cli = Join-Path (Split-Path $Exe) 'amrpdf.exe'
+if (Test-Path $cli) { Copy-Item $cli (Join-Path $dir 'amrpdf.exe') -Force }
 Copy-Item (Join-Path $root 'crates\amrpdf-gui\assets\logo.ico') $ico -Force
+Copy-Item (Join-Path $root 'crates\amrpdf-gui\assets\pdf-file.ico') $fileIco -Force
 
 function Set-Reg([string]$path, [string]$value, [string]$data) {
     $k = $hkcu.CreateSubKey($path); $k.SetValue($value, $data); $k.Close()
 }
 $open = "`"$app`" `"%1`""
 Set-Reg "Software\Classes\$progId" '' 'PDF Document'
-Set-Reg "Software\Classes\$progId\DefaultIcon" '' "`"$ico`""
+Set-Reg "Software\Classes\$progId\DefaultIcon" '' "`"$fileIco`""
 Set-Reg "Software\Classes\$progId\shell\open\command" '' $open
 Set-Reg "Software\Classes\$progId\Application" 'ApplicationName' $name
 Set-Reg 'Software\Classes\.pdf\OpenWithProgids' $progId ''
@@ -56,6 +60,8 @@ $shell = New-Object -ComObject WScript.Shell
 $lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) "$name.lnk"))
 $lnk.TargetPath = $app; $lnk.IconLocation = $ico; $lnk.Save()
 
+# Tell Explorer that file icons changed.
+try { & (Join-Path $env:WINDIR 'System32\ie4uinit.exe') -show } catch { }
+
 Write-Host "Installed $name to $dir"
-Write-Host 'Opening Settings: click "Set default" next to .pdf to finish.'
-Start-Process ("ms-settings:defaultapps?registeredAppUser=" + [uri]::EscapeDataString($name))
+if (-not $NoSettings) { Write-Host 'Opening Settings: click "Set default" next to .pdf to finish.'; Start-Process ("ms-settings:defaultapps?registeredAppUser=" + [uri]::EscapeDataString($name)) }
