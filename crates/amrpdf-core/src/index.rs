@@ -1,13 +1,13 @@
 //! "Add search index", offline: index every PDF in a folder once, then
 //! search all of them instantly. The index is a plain text file stored next
-//! to your documents (`.folium-index`), never anywhere else.
+//! to your documents (`.amrpdf-index`), never anywhere else.
 
 use crate::{Error, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-pub const INDEX_FILE: &str = ".folium-index";
+pub const INDEX_FILE: &str = ".amrpdf-index";
 
 #[derive(Debug, Clone)]
 struct Entry {
@@ -131,7 +131,7 @@ impl Index {
     }
 
     fn save(&self) -> Result<()> {
-        let mut out = String::from("# Folium search index. Safe to delete; rebuild with `folium index`.\n");
+        let mut out = String::from("# Amr's PDF Editor search index. Safe to delete; rebuild with `amrpdf index`.\n");
         let mut files: Vec<_> = self.files.iter().collect();
         files.sort_by(|a, b| a.0.cmp(b.0));
         for (p, e) in files {

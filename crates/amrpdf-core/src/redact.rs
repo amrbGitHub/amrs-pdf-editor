@@ -1,7 +1,7 @@
 //! "Redact a PDF" — *true* redaction.
 //!
 //! Many tools "redact" by drawing a black box over text that is still in
-//! the file and can be copied out. Folium instead rasterises every affected
+//! the file and can be copied out. Amr's PDF Editor instead rasterises every affected
 //! page, burns the boxes into the pixels, and replaces the page with that
 //! image. Text, vector content, annotations and form data that were on the
 //! page are gone from the file. Unaffected pages are left untouched.

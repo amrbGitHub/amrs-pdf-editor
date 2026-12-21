@@ -1,12 +1,12 @@
 //! End-to-end tests for every feature, using documents generated on the fly.
 
-use folium_core::annotate::{self, Comment};
-use folium_core::convert::{self, ExportFormat, PageSize};
-use folium_core::overlay::{self, Overlay, Position};
-use folium_core::pages::{self, PageRef};
-use folium_core::redact::{self, Redaction};
-use folium_core::render::Renderer;
-use folium_core::{forms, info, optimize, privacy, security, text, Color, Error, ViewRect};
+use amrpdf_core::annotate::{self, Comment};
+use amrpdf_core::convert::{self, ExportFormat, PageSize};
+use amrpdf_core::overlay::{self, Overlay, Position};
+use amrpdf_core::pages::{self, PageRef};
+use amrpdf_core::redact::{self, Redaction};
+use amrpdf_core::render::Renderer;
+use amrpdf_core::{forms, info, optimize, privacy, security, text, Color, Error, ViewRect};
 use lopdf::{dictionary, Object};
 
 fn doc(pages: &[&str]) -> Vec<u8> {
@@ -72,7 +72,7 @@ fn protect_and_unlock_roundtrip() {
     let locked = security::protect(&d, "hunter2", Some("owner"), security::Allow::default()).unwrap();
     assert!(security::is_encrypted(&locked));
     assert!(!String::from_utf8_lossy(&locked).contains("passport"));
-    assert!(matches!(folium_core::load(&locked), Err(Error::PasswordRequired)));
+    assert!(matches!(amrpdf_core::load(&locked), Err(Error::PasswordRequired)));
     assert!(security::open_with_password(&locked, "wrong").is_err());
     assert!(Renderer::with_password(locked.clone(), "hunter2").is_ok());
     let unlocked = security::unlock(&locked, "hunter2").unwrap();
@@ -200,7 +200,7 @@ fn compress_never_grows_and_shrinks_images() {
     assert!(small.len() < d.len(), "{} -> {}", d.len(), small.len());
     let lossless = optimize::compress(&small, optimize::CompressOptions::lossless()).unwrap();
     assert!(lossless.len() <= small.len());
-    assert_eq!(folium_core::page_count(&lossless).unwrap(), 1);
+    assert_eq!(amrpdf_core::page_count(&lossless).unwrap(), 1);
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn images_to_pdf_and_back() {
         .write_to(&mut std::io::Cursor::new(&mut jpg), image::ImageFormat::Jpeg)
         .unwrap();
     let d = convert::images_to_pdf(&[jpg.clone(), jpg], PageSize::Fit { dpi: 72.0 }).unwrap();
-    assert_eq!(folium_core::page_count(&d).unwrap(), 2);
+    assert_eq!(amrpdf_core::page_count(&d).unwrap(), 2);
     let r = Renderer::new(d.clone()).unwrap();
     assert_eq!(r.page_size(0).unwrap(), (200.0, 100.0));
     let pngs = convert::export_images(&d, &[0, 1], 144.0, ExportFormat::Png).unwrap();

@@ -3,10 +3,10 @@
 //! The page image stays exactly as it was.
 //!
 //! The ocrs models (about 12 MB, CC BY-SA 4.0, see `models/LICENSE.md`) are
-//! built into Folium by default (`bundled-models` feature), so OCR works
+//! built into Amr's PDF Editor by default (`bundled-models` feature), so OCR works
 //! offline with no setup. To use other models, put `text-detection.onnx` and
 //! `text-recognition.onnx` in [`default_model_dir`] or pass a directory.
-//! Folium never downloads anything on its own.
+//! Amr's PDF Editor never downloads anything on its own.
 
 use crate::geometry::PageFrame;
 use crate::render::Renderer;
@@ -21,15 +21,15 @@ pub const MODEL_URLS: [(&str, &str); 2] = [
     ("text-recognition.onnx", "https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.onnx"),
 ];
 
-/// `%APPDATA%\folium\models` on Windows, `~/.local/share/folium/models` or
-/// `$XDG_DATA_HOME/folium/models` elsewhere.
+/// `%APPDATA%\amrpdf\models` on Windows, `~/.local/share/amrpdf/models` or
+/// `$XDG_DATA_HOME/amrpdf/models` elsewhere.
 pub fn default_model_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("folium").join("models")
+    base.join("amrpdf").join("models")
 }
 
 /// Are both model files present in `dir`?
@@ -56,7 +56,7 @@ const BUNDLED: Option<(&[u8], &[u8])> = Some((include_bytes!("../models/text-det
 #[cfg(not(feature = "bundled-models"))]
 const BUNDLED: Option<(&[u8], &[u8])> = None;
 
-/// Were models built into this copy of Folium?
+/// Were models built into this copy of Amr's PDF Editor?
 pub fn has_bundled_models() -> bool {
     BUNDLED.is_some()
 }
@@ -85,9 +85,9 @@ impl Ocr {
         Ocr::bundled()
     }
 
-    /// The models built into Folium.
+    /// The models built into Amr's PDF Editor.
     pub fn bundled() -> Result<Ocr> {
-        let (det, rec) = BUNDLED.ok_or_else(|| Error::Other("this build of Folium has no built-in OCR models".into()))?;
+        let (det, rec) = BUNDLED.ok_or_else(|| Error::Other("this build of Amr's PDF Editor has no built-in OCR models".into()))?;
         let load = |b: &'static [u8]| rten::Model::load_static_slice(b).map_err(|e| Error::Other(format!("could not load built-in OCR model: {e}")));
         Ocr::with_models(load(det)?, load(rec)?)
     }

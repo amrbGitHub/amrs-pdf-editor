@@ -1,7 +1,7 @@
 //! "Apply PDF standards": convert to and check PDF/A-2b, the ISO standard for
 //! long-term archiving.
 //!
-//! Folium fixes what can be fixed automatically: it adds an sRGB output
+//! Amr's PDF Editor fixes what can be fixed automatically: it adds an sRGB output
 //! intent and XMP metadata with the PDF/A identification, removes JavaScript,
 //! attachments and forbidden actions, and makes annotations printable. Fonts
 //! that are not embedded cannot be embedded after the fact without the
@@ -264,7 +264,7 @@ fn add_xmp(doc: &mut Document) -> Result<()> {
         "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\
 <rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">\
 <pdfaid:part>2</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance><xmp:ModifyDate>{iso}</xmp:ModifyDate><xmp:MetadataDate>{iso}</xmp:MetadataDate><xmp:CreateDate>{iso}</xmp:CreateDate>\
-<pdf:Producer>Folium</pdf:Producer>{dc}</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end=\"w\"?>"
+<pdf:Producer>Amr's PDF Editor</pdf:Producer>{dc}</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end=\"w\"?>"
     );
     // XMP must be uncompressed so archives can read it without a PDF parser.
     let meta = doc.add_object(Stream::new(dictionary! { "Type" => "Metadata", "Subtype" => "XML" }, xmp.into_bytes()).with_compression(false));
@@ -277,7 +277,7 @@ fn add_xmp(doc: &mut Document) -> Result<()> {
     if !author.is_empty() {
         new_info.set("Author", lopdf::text_string(&author));
     }
-    new_info.set("Producer", Object::string_literal("Folium"));
+    new_info.set("Producer", Object::string_literal("Amr's PDF Editor"));
     new_info.set("CreationDate", Object::string_literal(pdf_date(now)));
     new_info.set("ModDate", Object::string_literal(pdf_date(now)));
     let info_id: ObjectId = doc.add_object(new_info);
@@ -322,7 +322,7 @@ pub fn srgb_icc() -> Vec<u8> {
         t
     }
     let tags: Vec<(&[u8; 4], Vec<u8>)> = vec![
-        (b"desc", desc("sRGB IEC61966-2.1 (Folium)")),
+        (b"desc", desc("sRGB IEC61966-2.1 (Amr's PDF Editor)")),
         (b"cprt", text("No copyright, use freely")),
         (b"wtpt", xyz(0.9642, 1.0, 0.8249)),
         (b"rXYZ", xyz(0.4361, 0.2225, 0.0139)),

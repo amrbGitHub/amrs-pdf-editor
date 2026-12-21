@@ -1,4 +1,4 @@
-//! # folium-core
+//! # amrpdf-core
 //!
 //! A local-first PDF toolkit. Every operation takes PDF bytes in and returns
 //! PDF bytes out, never touches the network, and contains no `unsafe` code.
@@ -52,7 +52,7 @@ mod util;
 
 pub use geometry::{Color, ViewRect};
 
-/// Errors produced by folium operations.
+/// Errors produced by amrpdf operations.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("PDF error: {0}")]

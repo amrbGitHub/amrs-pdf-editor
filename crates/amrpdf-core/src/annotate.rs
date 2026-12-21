@@ -76,7 +76,7 @@ fn base(subtype: &str, rect: [f32; 4], color: Color, text: &str, author: &str) -
         "Contents" => Object::string_literal(text),
         "T" => Object::string_literal(author),
         "F" => 4, // Print
-        "NM" => Object::string_literal(format!("folium-{}", unique())),
+        "NM" => Object::string_literal(format!("amrpdf-{}", unique())),
     }
 }
 

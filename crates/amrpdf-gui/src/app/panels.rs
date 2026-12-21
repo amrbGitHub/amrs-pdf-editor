@@ -5,12 +5,12 @@ use crate::theme;
 use super::{truncate, Action, App, Mode};
 use crate::util::human_size;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, RichText, Stroke, TextureHandle, Vec2};
-use folium_core::annotate::{self, Comment};
-use folium_core::edit::{self, LinkTarget};
-use folium_core::forms::{self, NewField};
-use folium_core::overlay::{self, Overlay};
-use folium_core::sign::{self, SignOptions, SignatureInfo, Signer};
-use folium_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, preflight, text, xfdf, Color, ViewRect};
+use amrpdf_core::annotate::{self, Comment};
+use amrpdf_core::edit::{self, LinkTarget};
+use amrpdf_core::forms::{self, NewField};
+use amrpdf_core::overlay::{self, Overlay};
+use amrpdf_core::sign::{self, SignOptions, SignatureInfo, Signer};
+use amrpdf_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, preflight, text, xfdf, Color, ViewRect};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
 
@@ -506,7 +506,7 @@ impl App {
         if let Some(o) = todo {
             self.sign_with(o);
         }
-        note(ui, "Sign as the last step and save straight away: any later change made in Folium invalidates the signature.");
+        note(ui, "Sign as the last step and save straight away: any later change made in Amr's PDF Editor invalidates the signature.");
         ui.separator();
         heading(ui, &format!("Signatures in this document ({})", sigs.len()));
         for s in &sigs {
@@ -531,7 +531,7 @@ impl App {
         }
         ui.separator();
         heading(ui, "Request signatures (offline)");
-        note(ui, "Add empty signature fields in “Prepare a form”, then send the PDF. Each person signs their field with Folium or any PDF reader. Each signature is added without changing earlier ones, so they all stay valid.");
+        note(ui, "Add empty signature fields in “Prepare a form”, then send the PDF. Each person signs their field with Amr's PDF Editor or any PDF reader. Each signature is added without changing earlier ones, so they all stay valid.");
     }
 
     pub(super) fn ocr_panel(&mut self, ui: &mut egui::Ui) {
@@ -716,12 +716,12 @@ impl App {
                 ui.label(format!("{} ({}){at}", truncate(&a.name, 30), human_size(a.size)));
             });
         }
-        note(ui, "Folium never opens or plays attachments by itself. Save one to open it in another app.");
+        note(ui, "Amr's PDF Editor never opens or plays attachments by itself. Save one to open it in another app.");
     }
 
     pub(super) fn javascript_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, bytes: &Arc<Vec<u8>>) {
         self.sync_cache(bytes);
-        note(ui, "Folium never runs JavaScript. You can see what a file contains, remove it, or add scripts that other PDF readers will run.");
+        note(ui, "Amr's PDF Editor never runs JavaScript. You can see what a file contains, remove it, or add scripts that other PDF readers will run.");
         let scripts = self.x.cache.scripts.get_or_insert_with(|| javascript::list(bytes).unwrap_or_default()).clone();
         heading(ui, &format!("Scripts in this document ({})", scripts.len()));
         if scripts.is_empty() {
@@ -1020,7 +1020,7 @@ impl App {
             if let Some(p) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).pick_file() {
                 let page = self.current_page;
                 let res = std::fs::read(&p).map_err(|e| e.to_string()).and_then(|o| {
-                    let other_page = page.min(folium_core::page_count(&o).map_err(|e| e.to_string())?.saturating_sub(1));
+                    let other_page = page.min(amrpdf_core::page_count(&o).map_err(|e| e.to_string())?.saturating_sub(1));
                     text::visual_compare(&o, other_page, bytes, page, 100.0).map_err(|e| e.to_string())
                 });
                 match res {
@@ -1050,11 +1050,11 @@ impl App {
         };
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let res = match ext.as_str() {
-            "txt" => std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| folium_core::convert::text_to_pdf(&t, 11.0).map_err(|e| e.to_string())),
+            "txt" => std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| amrpdf_core::convert::text_to_pdf(&t, 11.0).map_err(|e| e.to_string())),
             "md" => std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| export::markdown_to_pdf(&t).map_err(|e| e.to_string())),
             "png" | "jpg" | "jpeg" | "tif" | "tiff" | "bmp" | "gif" | "webp" => std::fs::read(&p)
                 .map_err(|e| e.to_string())
-                .and_then(|d| folium_core::convert::images_to_pdf(&[d], folium_core::convert::PageSize::Fit { dpi: 150.0 }).map_err(|e| e.to_string())),
+                .and_then(|d| amrpdf_core::convert::images_to_pdf(&[d], amrpdf_core::convert::PageSize::Fit { dpi: 150.0 }).map_err(|e| e.to_string())),
             _ => export::office_to_pdf(&p).map_err(|e| e.to_string()),
         };
         match res {

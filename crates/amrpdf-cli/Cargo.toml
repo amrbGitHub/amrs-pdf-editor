@@ -1,17 +1,17 @@
 [package]
-name = "folium-cli"
-description = "Command-line interface for Folium, a private, local PDF toolkit"
+name = "amrpdf-cli"
+description = "Command-line interface for Amr's PDF Editor, a private, local PDF toolkit"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "folium"
+name = "amrpdf"
 path = "src/main.rs"
 
 [dependencies]
 image = { workspace = true }
-folium-core = { path = "../folium-core" }
+amrpdf-core = { path = "../amrpdf-core" }
 anyhow.workspace = true
 clap.workspace = true

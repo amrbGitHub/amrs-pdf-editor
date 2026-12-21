@@ -203,6 +203,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "amrpdf-cli"
+version = "0.1.0"
+dependencies = [
+ "amrpdf-core",
+ "anyhow",
+ "clap",
+ "image",
+]
+
+[[package]]
+name = "amrpdf-core"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "hayro",
+ "image",
+ "lopdf",
+ "ocrs",
+ "p12-keystore",
+ "p256",
+ "quick-xml 0.43.0",
+ "rsa",
+ "rten",
+ "sha2 0.10.9",
+ "similar",
+ "thiserror 2.0.21",
+ "zip",
+]
+
+[[package]]
+name = "amrpdf-gui"
+version = "0.1.0"
+dependencies = [
+ "amrpdf-core",
+ "eframe",
+ "image",
+ "rfd",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1690,46 +1730,6 @@ name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
-
-[[package]]
-name = "folium-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "folium-core",
- "image",
-]
-
-[[package]]
-name = "folium-core"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.4.4",
- "hayro",
- "image",
- "lopdf",
- "ocrs",
- "p12-keystore",
- "p256",
- "quick-xml 0.43.0",
- "rsa",
- "rten",
- "sha2 0.10.9",
- "similar",
- "thiserror 2.0.21",
- "zip",
-]
-
-[[package]]
-name = "folium-gui"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "folium-core",
- "image",
- "rfd",
-]
 
 [[package]]
 name = "font-types"

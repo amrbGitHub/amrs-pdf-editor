@@ -1,12 +1,12 @@
 //! Tests for the editing, signing, standards and workflow features.
 
-use folium_core::convert;
-use folium_core::edit::{self, LinkTarget};
-use folium_core::forms::{self, NewField};
-use folium_core::pages;
-use folium_core::render::Renderer;
-use folium_core::sign::{self, SignOptions, Signer};
-use folium_core::{accessibility, annotate, attachments, batch, export, index, javascript, pdfa, preflight, text, xfdf, Color, ViewRect};
+use amrpdf_core::convert;
+use amrpdf_core::edit::{self, LinkTarget};
+use amrpdf_core::forms::{self, NewField};
+use amrpdf_core::pages;
+use amrpdf_core::render::Renderer;
+use amrpdf_core::sign::{self, SignOptions, Signer};
+use amrpdf_core::{accessibility, annotate, attachments, batch, export, index, javascript, pdfa, preflight, text, xfdf, Color, ViewRect};
 
 fn doc(pages_text: &[&str]) -> Vec<u8> {
     let docs: Vec<Vec<u8>> = pages_text.iter().map(|t| convert::text_to_pdf(t, 12.0).unwrap()).collect();
@@ -243,7 +243,7 @@ fn visual_compare_finds_changes() {
 
 #[test]
 fn folder_search_index() {
-    let dir = std::env::temp_dir().join(format!("folium-index-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("amrpdf-index-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     std::fs::write(dir.join("one.pdf"), doc(&["alpha passport", "beta"])).unwrap();
@@ -273,24 +273,24 @@ fn batch_actions() {
     }
     assert_eq!(batch::preset("SHARE").unwrap().name, "Prepare for sharing");
     let out = batch::run(&doc(&["x", "y"]), &steps).unwrap();
-    assert!(folium_core::security::is_encrypted(&out));
-    let t = text::extract(&folium_core::security::unlock(&out, "pw").unwrap(), &[1]).unwrap().remove(0);
+    assert!(amrpdf_core::security::is_encrypted(&out));
+    let t = text::extract(&amrpdf_core::security::unlock(&out, "pw").unwrap(), &[1]).unwrap().remove(0);
     assert!(t.contains("DRAFT") && t.contains("Page 2 of 2"), "{t}");
 }
 
 #[test]
 fn ocr_with_built_in_models() {
-    if !folium_core::ocr::has_bundled_models() {
+    if !amrpdf_core::ocr::has_bundled_models() {
         eprintln!("skipping OCR test: built without bundled-models");
         return;
     }
-    let ocr = folium_core::ocr::Ocr::bundled().unwrap();
+    let ocr = amrpdf_core::ocr::Ocr::bundled().unwrap();
     // Simulate a scan: rasterise a text page into an image-only PDF.
     let page = doc(&["Passport number X12345678 issued in Amsterdam"]);
     let png = convert::export_images(&page, &[0], 200.0, convert::ExportFormat::Png).unwrap().remove(0);
     let scan = convert::images_to_pdf(&[png], convert::PageSize::Fit { dpi: 200.0 }).unwrap();
     assert_eq!(page_text(&scan, 0), "");
-    let (out, words) = folium_core::ocr::ocr_pdf(&scan, &ocr, &[], 200.0, false).unwrap();
+    let (out, words) = amrpdf_core::ocr::ocr_pdf(&scan, &ocr, &[], 200.0, false).unwrap();
     assert!(words >= 5, "{words}");
     let t = page_text(&out, 0).to_lowercase();
     assert!(t.contains("passport number x12345678"), "words of a line stay together: {t}");

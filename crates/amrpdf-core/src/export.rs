@@ -220,7 +220,7 @@ pub fn office_to_pdf(input: &Path) -> Result<Vec<u8>> {
     let soffice = find_libreoffice().ok_or_else(|| {
         Error::Other("converting office documents needs LibreOffice (free, offline): install it from libreoffice.org".into())
     })?;
-    let out_dir = std::env::temp_dir().join(format!("folium-convert-{}", std::process::id()));
+    let out_dir = std::env::temp_dir().join(format!("amrpdf-convert-{}", std::process::id()));
     std::fs::create_dir_all(&out_dir)?;
     let status = std::process::Command::new(soffice)
         .arg("--headless")

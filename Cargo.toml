@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/folium-core", "crates/folium-cli", "crates/folium-gui"]
+members = ["crates/amrpdf-core", "crates/amrpdf-cli", "crates/amrpdf-gui"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/amrbGitHub/folium"
+repository = "https://github.com/amrbGitHub/amrs-pdf-editor"
 
 [workspace.dependencies]
 lopdf = "0.48"

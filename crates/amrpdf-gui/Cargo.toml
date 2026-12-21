@@ -1,17 +1,17 @@
 [package]
-name = "folium-gui"
-description = "Desktop app for Folium, a private, local PDF toolkit"
+name = "amrpdf-gui"
+description = "Desktop app for Amr's PDF Editor, a private, local PDF toolkit"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "folium-app"
+name = "amrpdf-app"
 path = "src/main.rs"
 
 [dependencies]
-folium-core = { path = "../folium-core" }
+amrpdf-core = { path = "../amrpdf-core" }
 eframe.workspace = true
 rfd.workspace = true
 image.workspace = true

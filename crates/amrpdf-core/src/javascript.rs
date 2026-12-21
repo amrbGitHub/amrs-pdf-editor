@@ -1,6 +1,6 @@
 //! "Use JavaScript": inspect, add and remove the scripts inside a PDF.
 //!
-//! Folium never *executes* PDF JavaScript. Scripts are a common attack
+//! Amr's PDF Editor never *executes* PDF JavaScript. Scripts are a common attack
 //! vector, so this module only lets you see exactly what a file would run in
 //! other readers, write your own document-level scripts, or strip them all.
 

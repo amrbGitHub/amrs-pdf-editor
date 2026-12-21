@@ -1,23 +1,23 @@
-//! `folium` — every Folium feature from the command line. Nothing leaves
+//! `amrpdf` — every Amr's PDF Editor feature from the command line. Nothing leaves
 //! your machine.
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use folium_core::annotate;
-use folium_core::convert::{self, ExportFormat, PageSize};
-use folium_core::overlay::{self, Overlay, Position};
-use folium_core::pages;
-use folium_core::redact::{self, Redaction};
-use folium_core::edit::{self, LinkTarget};
-use folium_core::forms::NewField;
-use folium_core::sign::{self, SignOptions, Signer};
-use folium_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, preflight, xfdf};
-use folium_core::{forms, info, optimize, privacy, security, text, Color, ViewRect};
+use amrpdf_core::annotate;
+use amrpdf_core::convert::{self, ExportFormat, PageSize};
+use amrpdf_core::overlay::{self, Overlay, Position};
+use amrpdf_core::pages;
+use amrpdf_core::redact::{self, Redaction};
+use amrpdf_core::edit::{self, LinkTarget};
+use amrpdf_core::forms::NewField;
+use amrpdf_core::sign::{self, SignOptions, Signer};
+use amrpdf_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, preflight, xfdf};
+use amrpdf_core::{forms, info, optimize, privacy, security, text, Color, ViewRect};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
-#[command(name = "folium", version, about = "Private, offline PDF toolkit", long_about = None)]
+#[command(name = "amrpdf", version, about = "Private, offline PDF toolkit", long_about = None)]
 struct Cli {
     /// Password for encrypted input files.
     #[arg(long, global = true)]
@@ -189,7 +189,7 @@ enum Cmd {
         x: f32,
         #[arg(long)]
         y: f32,
-        #[arg(long, default_value = "Folium user")]
+        #[arg(long, default_value = "Amr's PDF Editor user")]
         author: String,
     },
     /// List comments.
@@ -572,7 +572,7 @@ fn rect(s: &str) -> Result<ViewRect> {
 }
 
 fn ranges(bytes: &[u8], spec: &str) -> Result<Vec<usize>> {
-    Ok(pages::parse_ranges(spec, folium_core::page_count(bytes)?)?)
+    Ok(pages::parse_ranges(spec, amrpdf_core::page_count(bytes)?)?)
 }
 
 fn key_values(items: &[String]) -> Result<Vec<(String, String)>> {
@@ -617,7 +617,7 @@ fn run(cli: Cli) -> Result<()> {
             }
             let w = i.privacy_warnings();
             if !w.is_empty() {
-                println!("\nprivacy warnings (run `folium sanitize` to remove):");
+                println!("\nprivacy warnings (run `amrpdf sanitize` to remove):");
                 for w in w {
                     println!("  - {w}");
                 }
@@ -793,7 +793,7 @@ fn run(cli: Cli) -> Result<()> {
             let (ba, bb) = (ctx.read(&a)?, ctx.read(&b)?);
             if let Some(dir) = visual {
                 fs::create_dir_all(&dir)?;
-                let n = folium_core::page_count(&ba)?.min(folium_core::page_count(&bb)?);
+                let n = amrpdf_core::page_count(&ba)?.min(amrpdf_core::page_count(&bb)?);
                 for p in 0..n {
                     let d = text::visual_compare(&ba, p, &bb, p, 100.0)?;
                     let img = image::RgbaImage::from_raw(d.image.width, d.image.height, d.image.pixels).context("image")?;
@@ -1032,7 +1032,7 @@ fn run(cli: Cli) -> Result<()> {
                 "html" | "htm" => write(&output, export::to_html(&b, &title, true)?.as_bytes())?,
                 "md" => write(&output, export::to_markdown(&b)?.as_bytes())?,
                 "txt" => write(&output, text::extract(&b, &[])?.join("\n\x0c").as_bytes())?,
-                _ => bail!("unsupported output type '.{ext}': use .docx, .html, .md or .txt (images: `folium export`)"),
+                _ => bail!("unsupported output type '.{ext}': use .docx, .html, .md or .txt (images: `amrpdf export`)"),
             }
         }
         Cmd::Index { folder } => {
@@ -1043,7 +1043,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Find { folder, query } => {
             let idx = index::Index::open(&folder);
             if idx.is_empty() {
-                bail!("no index in {}: run `folium index {}` first", folder.display(), folder.display());
+                bail!("no index in {}: run `amrpdf index {}` first", folder.display(), folder.display());
             }
             let hits = idx.search(&query);
             println!("{} match(es)", hits.len());
@@ -1053,7 +1053,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Batch { inputs, preset, steps, output } => {
             let text = match (preset, steps) {
-                (Some(p), None) => batch::preset(&p).map(|p| p.steps.to_string()).with_context(|| format!("unknown preset '{p}' (see `folium actions`)"))?,
+                (Some(p), None) => batch::preset(&p).map(|p| p.steps.to_string()).with_context(|| format!("unknown preset '{p}' (see `amrpdf actions`)"))?,
                 (None, Some(f)) => fs::read_to_string(f)?,
                 _ => bail!("give either --preset or --steps"),
             };

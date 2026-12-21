@@ -28,12 +28,12 @@ pub fn human_size(n: usize) -> String {
     }
 }
 
-pub fn color32(c: folium_core::Color) -> eframe::egui::Color32 {
+pub fn color32(c: amrpdf_core::Color) -> eframe::egui::Color32 {
     eframe::egui::Color32::from_rgb((c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8)
 }
 
-pub fn from_rgb(c: [f32; 3]) -> folium_core::Color {
-    folium_core::Color::rgb(c[0], c[1], c[2])
+pub fn from_rgb(c: [f32; 3]) -> amrpdf_core::Color {
+    amrpdf_core::Color::rgb(c[0], c[1], c[2])
 }
 
 #[cfg(test)]

@@ -2,19 +2,19 @@
 //!
 //! UI code never mutates the document directly. It pushes [`Action`]s,
 //! which are applied after the frame is laid out. Every edit is a
-//! `bytes -> bytes` call into `folium-core`, so undo/redo is just a stack
+//! `bytes -> bytes` call into `amrpdf-core`, so undo/redo is just a stack
 //! of previous versions of the file.
 
 use crate::theme;
 use crate::util::{color32, from_rgb, human_size, today};
 use eframe::egui::{self, Align, Color32, CornerRadius, Key, Margin, Modifiers, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, Vec2};
-use folium_core::annotate::{self, Comment};
-use folium_core::convert::{self, ExportFormat, PageSize};
-use folium_core::overlay::{self, Overlay, Position, STANDARD_STAMPS};
-use folium_core::pages;
-use folium_core::redact::{self, Redaction};
-use folium_core::render::Renderer;
-use folium_core::{forms, info, optimize, privacy, security, text, Color, ViewRect};
+use amrpdf_core::annotate::{self, Comment};
+use amrpdf_core::convert::{self, ExportFormat, PageSize};
+use amrpdf_core::overlay::{self, Overlay, Position, STANDARD_STAMPS};
+use amrpdf_core::pages;
+use amrpdf_core::redact::{self, Redaction};
+use amrpdf_core::render::Renderer;
+use amrpdf_core::{forms, info, optimize, privacy, security, text, Color, ViewRect};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -140,8 +140,8 @@ enum Action {
     Undo,
     Redo,
     CreateFromImages,
-    Edit(String, Box<dyn FnOnce(&[u8]) -> folium_core::Result<Vec<u8>>>),
-    ExportCopy(String, Box<dyn FnOnce(&[u8]) -> folium_core::Result<Vec<u8>>>),
+    Edit(String, Box<dyn FnOnce(&[u8]) -> amrpdf_core::Result<Vec<u8>>>),
+    ExportCopy(String, Box<dyn FnOnce(&[u8]) -> amrpdf_core::Result<Vec<u8>>>),
     PageClick { page: usize, x: f32, y: f32 },
     PageDrag { page: usize, rect: ViewRect, line: ((f32, f32), (f32, f32)) },
     GoTo(usize),
@@ -162,7 +162,7 @@ struct Document {
 }
 
 impl Document {
-    fn new(path: Option<PathBuf>, bytes: Vec<u8>, password: Option<String>) -> folium_core::Result<Self> {
+    fn new(path: Option<PathBuf>, bytes: Vec<u8>, password: Option<String>) -> amrpdf_core::Result<Self> {
         let renderer = Renderer::new(bytes.clone())?;
         let sizes = (0..renderer.page_count()).map(|i| renderer.page_size(i).unwrap_or((612.0, 792.0))).collect();
         Ok(Document {
@@ -179,7 +179,7 @@ impl Document {
         })
     }
 
-    fn replace(&mut self, bytes: Arc<Vec<u8>>) -> folium_core::Result<()> {
+    fn replace(&mut self, bytes: Arc<Vec<u8>>) -> amrpdf_core::Result<()> {
         let renderer = Renderer::new(bytes.to_vec())?;
         self.sizes = (0..renderer.page_count()).map(|i| renderer.page_size(i).unwrap_or((612.0, 792.0))).collect();
         self.renderer = renderer;
@@ -396,7 +396,7 @@ impl App {
         self.error = Some(msg);
     }
 
-    fn edit(&mut self, label: String, f: Box<dyn FnOnce(&[u8]) -> folium_core::Result<Vec<u8>>>) {
+    fn edit(&mut self, label: String, f: Box<dyn FnOnce(&[u8]) -> amrpdf_core::Result<Vec<u8>>>) {
         let Some(doc) = &mut self.doc else { return };
         match f(&doc.bytes) {
             Ok(new) => {
@@ -497,7 +497,7 @@ impl App {
             }
         }
         if let Some(doc) = &self.doc {
-            let title = format!("{}{} — Folium", if doc.dirty { "● " } else { "" }, doc.title());
+            let title = format!("{}{} — Amr's PDF Editor", if doc.dirty { "● " } else { "" }, doc.title());
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
     }
@@ -640,12 +640,12 @@ impl App {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.horizontal_centered(|ui| {
                 let logo = CornerRadius { nw: 14, sw: 14, ne: 0, se: 0 };
-                let logo = theme::cell(ui, "", 112.0, Some((theme::GREEN, theme::INK, logo)));
+                let logo = theme::cell(ui, "", 196.0, Some((theme::GREEN, theme::INK, logo)));
                 if logo.clicked() && self.doc.is_none() {
                     actions.push(Action::Open);
                 }
                 let r = logo.rect;
-                ui.painter().text(egui::pos2(r.left() + 56.0, r.center().y), egui::Align2::CENTER_CENTER, "folium", theme::bold(24.0), theme::INK);
+                ui.painter().text(egui::pos2(r.left() + 98.0, r.center().y), egui::Align2::CENTER_CENTER, "Amr's PDF Editor", theme::bold(19.0), theme::INK);
                 theme::divider(ui);
                 ui.add_space(6.0);
                 ui.scope(|ui| {
@@ -1229,7 +1229,7 @@ impl App {
                         actions.push(Action::Edit(
                             "Inserted pages".into(),
                             Box::new(move |b| {
-                                let m = folium_core::page_count(&other)?;
+                                let m = amrpdf_core::page_count(&other)?;
                                 let mut s: Vec<pages::PageRef> = (0..at).map(|i| pages::PageRef::new(0, i)).collect();
                                 s.extend((0..m).map(|i| pages::PageRef::new(1, i)));
                                 s.extend((at..n).map(|i| pages::PageRef::new(0, i)));
@@ -1547,7 +1547,7 @@ impl App {
         let p = theme::pal(ui);
         ui.vertical_centered(|ui| {
             ui.add_space((ui.available_height() * 0.2).max(24.0));
-            ui.label(RichText::new("folium").font(theme::bold(84.0)));
+            ui.label(RichText::new("Amr's PDF Editor").font(theme::bold(64.0)));
             ui.label(RichText::new("A private PDF editor. Your documents never leave this computer.").size(18.0).color(p.weak));
             ui.add_space(18.0);
             let chips = [("OFFLINE", theme::GREEN), ("OPEN SOURCE", theme::BLUE), ("NO ACCOUNTS", theme::PINK), ("AES-256", theme::ORANGE)];

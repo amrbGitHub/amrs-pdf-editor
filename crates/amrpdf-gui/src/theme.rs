@@ -1,4 +1,4 @@
-//! Folium's look: the Allo typeface, a light and a dark palette, and a few
+//! The app's look: the Allo typeface, a light and a dark palette, and a few
 //! drawing helpers shared by the window's panels.
 //!
 //! The style is "specimen bold": off-white (or charcoal) surfaces, rounded
