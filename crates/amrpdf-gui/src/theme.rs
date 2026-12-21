@@ -326,3 +326,86 @@ pub fn window_icon() -> egui::IconData {
     let img = image::load_from_memory(include_bytes!("../assets/logo.png")).expect("bundled logo").to_rgba8();
     egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() }
 }
+
+/// Width of each window button (minimize, maximize, close).
+pub const WINDOW_BUTTON: f32 = 46.0;
+
+/// Minimize, maximize/restore and close, drawn in the app's style.
+pub fn window_buttons(ui: &mut egui::Ui, maximized: bool) {
+    let p = pal(ui);
+    let ctx = ui.ctx().clone();
+    let h = ui.available_height().max(40.0);
+    for (i, tip) in ["Minimize", if maximized { "Restore" } else { "Maximize" }, "Close"].into_iter().enumerate() {
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(WINDOW_BUTTON, h), Sense::click());
+        let close = i == 2;
+        let hot = resp.hovered();
+        if hot {
+            let bg = if close { Color32::from_rgb(232, 17, 35) } else { p.hover };
+            ui.painter().rect_filled(rect.shrink2(Vec2::new(3.0, 8.0)), 10, bg);
+        }
+        let ink = if hot && close { Color32::WHITE } else { p.text };
+        let stroke = Stroke::new(1.6, ink);
+        let c = rect.center();
+        let painter = ui.painter();
+        match i {
+            0 => {
+                painter.line_segment([c + Vec2::new(-6.0, 0.0), c + Vec2::new(6.0, 0.0)], stroke);
+            }
+            1 if maximized => {
+                painter.rect_stroke(egui::Rect::from_center_size(c + Vec2::new(-1.5, 1.5), Vec2::splat(9.0)), 2, stroke, egui::StrokeKind::Middle);
+                painter.line_segment([c + Vec2::new(-3.0, -5.5), c + Vec2::new(5.5, -5.5)], stroke);
+                painter.line_segment([c + Vec2::new(5.5, -5.5), c + Vec2::new(5.5, 3.0)], stroke);
+            }
+            1 => {
+                painter.rect_stroke(egui::Rect::from_center_size(c, Vec2::splat(11.0)), 2, stroke, egui::StrokeKind::Middle);
+            }
+            _ => {
+                painter.line_segment([c + Vec2::new(-5.5, -5.5), c + Vec2::new(5.5, 5.5)], stroke);
+                painter.line_segment([c + Vec2::new(5.5, -5.5), c + Vec2::new(-5.5, 5.5)], stroke);
+            }
+        }
+        let resp = resp.on_hover_text(tip);
+        if resp.clicked() {
+            ctx.send_viewport_cmd(match i {
+                0 => egui::ViewportCommand::Minimized(true),
+                1 => egui::ViewportCommand::Maximized(!maximized),
+                _ => egui::ViewportCommand::Close,
+            });
+        }
+    }
+}
+
+/// Invisible handles along the window's edges for resizing it, since the
+/// app draws its own frame.
+pub fn resize_edges(ctx: &egui::Context) {
+    use egui::{CursorIcon as C, ResizeDirection as D};
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)) {
+        return;
+    }
+    let r = ctx.content_rect();
+    let (e, k) = (5.0, 14.0);
+    let edges = [
+        (egui::Rect::from_min_max(r.left_top() + Vec2::new(k, 0.0), r.right_top() + Vec2::new(-k, e)), D::North, C::ResizeNorth),
+        (egui::Rect::from_min_max(r.left_bottom() + Vec2::new(k, -e), r.right_bottom() + Vec2::new(-k, 0.0)), D::South, C::ResizeSouth),
+        (egui::Rect::from_min_max(r.left_top() + Vec2::new(0.0, k), r.left_bottom() + Vec2::new(e, -k)), D::West, C::ResizeWest),
+        (egui::Rect::from_min_max(r.right_top() + Vec2::new(-e, k), r.right_bottom() + Vec2::new(0.0, -k)), D::East, C::ResizeEast),
+        (egui::Rect::from_min_size(r.left_top(), Vec2::splat(k)), D::NorthWest, C::ResizeNorthWest),
+        (egui::Rect::from_min_size(r.right_top() - Vec2::new(k, 0.0), Vec2::splat(k)), D::NorthEast, C::ResizeNorthEast),
+        (egui::Rect::from_min_size(r.left_bottom() - Vec2::new(0.0, k), Vec2::splat(k)), D::SouthWest, C::ResizeSouthWest),
+        (egui::Rect::from_min_size(r.right_bottom() - Vec2::splat(k), Vec2::splat(k)), D::SouthEast, C::ResizeSouthEast),
+    ];
+    for (i, (rect, dir, cursor)) in edges.into_iter().enumerate() {
+        egui::Area::new(egui::Id::unique(("resize-edge", i)))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.min)
+            .show(ctx, |ui| {
+                let (_, resp) = ui.allocate_exact_size(rect.size(), Sense::drag());
+                if resp.hovered() || resp.dragged() {
+                    ctx.set_cursor_icon(cursor);
+                }
+                if resp.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+                }
+            });
+    }
+}

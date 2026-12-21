@@ -257,6 +257,8 @@ pub struct App {
     search_hits: Vec<text::Hit>,
     form_values: Vec<(forms::Field, String)>,
     form_type: forms::FormType,
+    /// Width the top bar's right-hand controls took last frame.
+    top_right_width: f32,
     compare_result: Option<text::Comparison>,
     privacy_report: Option<String>,
     x: panels::Extra,
@@ -311,6 +313,7 @@ impl App {
             search_hits: Vec::new(),
             form_values: Vec::new(),
             form_type: forms::FormType::None,
+            top_right_width: 640.0,
             compare_result: None,
             privacy_report: None,
             x: Default::default(),
@@ -657,6 +660,28 @@ impl App {
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        // The app draws its own title bar: empty parts of the top bar move
+        // the window, and a double-click maximizes it.
+        let ctx = ui.ctx().clone();
+        let drag = ui.interact(ui.max_rect().expand(14.0), egui::Id::unique("title-drag"), Sense::click_and_drag());
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        if drag.drag_started_by(egui::PointerButton::Primary) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+        if drag.double_clicked() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+        }
+        let controls = 3.0 * theme::WINDOW_BUTTON + 10.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let size = Vec2::new(ui.available_width() - controls, 56.0);
+            ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(Align::Center), |ui| self.top_card(ui, actions));
+            ui.add_space(10.0);
+            theme::window_buttons(ui, maximized);
+        });
+    }
+
+    fn top_card(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let p = theme::pal(ui);
         theme::card(p).show(ui, |ui| {
             ui.set_height(52.0);
@@ -678,14 +703,22 @@ impl App {
                 });
                 theme::divider(ui);
                 if let Some(doc) = &self.doc {
+                    // Leave room for the controls on the right (measured last
+                    // frame); the file name shortens with "…" if needed.
+                    let room = ui.available_width() - self.top_right_width - 16.0;
+                    let chip = if doc.dirty { 96.0 } else { 0.0 };
                     ui.add_space(16.0);
-                    ui.label(RichText::new(doc.title()).font(theme::semibold(14.0)));
-                    if doc.dirty {
+                    ui.scope(|ui| {
+                        ui.set_max_width((room - chip - 16.0).max(40.0));
+                        ui.add(egui::Label::new(RichText::new(doc.title()).font(theme::semibold(14.0))).selectable(false).truncate())
+                            .on_hover_text(doc.title());
+                    });
+                    if doc.dirty && room > 150.0 {
                         ui.add_space(10.0);
                         theme::chip(ui, "UNSAVED", theme::ORANGE);
                     }
                 }
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                let right = ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let save = CornerRadius { nw: 0, sw: 0, ne: 14, se: 14 };
                     let Some(doc) = &self.doc else {
@@ -744,6 +777,7 @@ impl App {
                     }
                     theme::divider(ui);
                 });
+                self.top_right_width = right.response.rect.width();
             });
         });
     }
@@ -1693,6 +1727,7 @@ impl eframe::App for App {
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: gap, right: gap, top: gap, bottom: 0 }))
             .show(ui, |ui| self.top_bar(ui, &mut actions));
+        theme::resize_edges(ui.ctx());
         egui::Panel::bottom("status")
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 6, bottom: 8 }))
