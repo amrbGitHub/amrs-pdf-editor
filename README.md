@@ -49,40 +49,62 @@ PDF jobs entirely on your own computer.
 
 ## Features
 
-Every tool from Acrobat's tool list is here except the AI ones, which are
-left out on purpose.
+### View
 
-| Acrobat tool | Amr's PDF Editor | How |
-|---|---|---|
-| View PDFs | ✅ | pure-Rust renderer ([hayro](https://github.com/LaurenzV/hayro)), continuous scroll, zoom, text search |
-| Edit a PDF | ✅ | find and replace the document's own text, retype any area (works on scans), add web/page links, crop pages |
-| Create a PDF / Convert to PDF | ✅ | from images (JPEGs not re-encoded), text, Markdown; Word, Excel, PowerPoint, ODF, RTF and HTML through a local [LibreOffice](https://www.libreoffice.org) if installed |
-| Export a PDF | ✅ | Word (.docx), HTML, Markdown, text, PNG/JPEG pages at any DPI |
-| Combine files | ✅ | merge any number of PDFs, form fields kept |
-| Organize pages | ✅ | reorder, rotate, delete, duplicate, extract, insert blank pages or other PDFs, split |
-| Scan & OCR | ✅ | offline OCR with the pure-Rust [ocrs](https://github.com/robertknight/ocrs) engine and built-in models; adds an invisible, searchable text layer |
-| Protect a PDF | ✅ | **AES-256** (PDF 2.0, R6), with print/copy/edit permissions; remove a password you know |
-| Redact a PDF | ✅ | **real redaction**: affected pages are flattened so the hidden content is gone from the file, not just covered |
-| Compress a PDF | ✅ | drops unused objects, uses object streams, re-encodes and downsamples images, never makes a file larger |
-| Prepare a form | ✅ | add text, multi-line, checkbox, dropdown and signature fields; remove fields; flatten |
-| Fill & Sign | ✅ | click and type into form fields right on the page (text, multi-line, letter-by-letter boxes, checkboxes, radio buttons, drop-downs), place text and dates, draw a signature or place a signature image. Adobe-only XFA forms (e.g. many Canadian IRCC forms) are detected and flagged: their fields only exist inside Adobe Reader |
-| Use a certificate | ✅ | **cryptographic signatures** (PAdES, `ETSI.CAdES.detached`) with your `.p12`/`.pfx` ID or a self-signed one Amr's PDF Editor creates; RSA and ECDSA P-256; verify signatures |
-| Request e-signatures | ✅ offline | add signature fields, send the file; each signer signs their field. Signatures are incremental, so earlier ones stay valid |
-| Add comments | ✅ | sticky notes, highlights, boxes, text boxes (standard PDF annotations) |
-| Send for comments | ✅ offline | export comments as XFDF; import and merge reviewers' XFDF files or PDFs |
-| Add a stamp | ✅ | APPROVED, CONFIDENTIAL, DRAFT and more, with optional name and date |
-| Watermark, page numbers, Bates numbering | ✅ | diagonal translucent watermarks, `Page {n} of {total}`, `CASE-{n}` |
-| Compare files | ✅ | text diff, plus a visual diff that highlights changed pixels |
-| Measure objects | ✅ | distances and areas with a drawing scale (e.g. 1:100); save them as markup |
-| Add rich media | ✅ | embed any file (video, audio, data) in the document or at a spot on a page; save or remove attachments |
-| Use JavaScript | ✅ | list every script (document, open action, page, field), add document scripts, remove all. Amr's PDF Editor itself **never runs** JavaScript |
-| Prepare for accessibility | ✅ | checker (tags, language, title, tab order, field and link descriptions, image-only pages) and automatic fixes |
-| Apply PDF standards | ✅ | PDF/A-2b checker and converter (sRGB output intent, XMP, removes forbidden content, optionally rasterises pages whose fonts aren't embedded) |
-| Use print production | ✅ | preflight (page sizes, image ppi, fonts, colour spaces, spot colours, transparency), trim/bleed boxes, crop marks |
-| Add search index | ✅ | index a folder of PDFs and search them all instantly; the index is a file in that folder |
-| Use guided actions | ✅ | step lists ("sanitize, flatten, compress 75") run on one or many files, with presets |
-| Privacy check / sanitize | ✅ | shows and removes metadata, XMP, JavaScript, auto-run actions and attachments |
-| AI Assistant / Generative summary | ❌ by design | no cloud AI. If ever added, it will only use a local model |
+| Feature | What it does |
+|---|---|
+| Read | Pure-Rust renderer ([hayro](https://github.com/LaurenzV/hayro)), continuous scroll, zoom, text search, light and dark mode |
+| Compare files | Text differences, plus a visual comparison that highlights changed pixels |
+| Search index | Index a folder of PDFs and search them all at once; the index is a file in that folder |
+| Measure | Distances and areas with a drawing scale (e.g. 1:100); save them as markup |
+
+### Edit
+
+| Feature | What it does |
+|---|---|
+| Edit text & links | Find and replace the document's own text, retype any area (works on scans), add web and page links, crop pages |
+| Organize pages | Reorder, rotate, delete, duplicate, extract, insert blank pages or other PDFs, split |
+| Combine files | Merge any number of PDFs, keeping form fields |
+| Scan & OCR | Offline text recognition with the pure-Rust [ocrs](https://github.com/robertknight/ocrs) engine and built-in models; adds an invisible, searchable text layer |
+| Rich media | Embed any file (video, audio, data) in the document or at a spot on a page; save or remove attachments |
+
+### Review & sign
+
+| Feature | What it does |
+|---|---|
+| Comments | Sticky notes, highlights, boxes and text boxes (standard PDF annotations); export comments as XFDF and merge reviewers' comments back in |
+| Fill & sign | Click and type into form fields right on the page: text, multi-line, letter-by-letter boxes, checkboxes, radio buttons and drop-downs. Place text and dates, draw a signature or place a signature image. Forms that only work in Adobe Reader (XFA) are detected and flagged |
+| Prepare a form | Add text, multi-line, checkbox, drop-down and signature fields; remove fields; flatten |
+| Certificates | **Cryptographic signatures** (PAdES, `ETSI.CAdES.detached`) with your `.p12`/`.pfx` ID or a self-signed one the app creates; RSA and ECDSA P-256; verify signatures. Several people can each sign their own field, offline |
+| Stamps | APPROVED, CONFIDENTIAL, DRAFT and more, with optional name and date |
+
+### Protect
+
+| Feature | What it does |
+|---|---|
+| Redact | **Real redaction**: affected pages are flattened so the hidden content is gone from the file, not just covered |
+| Password protection | **AES-256** (PDF 2.0) with print, copy and edit permissions; remove a password you know |
+| Privacy check | Shows and removes hidden metadata, scripts, auto-run actions and attachments |
+| JavaScript | Lists every script in a document; add or remove them. The app itself **never runs** JavaScript |
+
+### Output
+
+| Feature | What it does |
+|---|---|
+| Create PDFs | From images (JPEGs aren't re-encoded), text and Markdown; Word, Excel, PowerPoint, ODF, RTF and HTML through a local [LibreOffice](https://www.libreoffice.org), if installed |
+| Export | Word (.docx), HTML, Markdown, text, and PNG/JPEG pages at any resolution |
+| Compress | Drops unused data, re-encodes and downsamples images; never makes a file larger |
+| Watermarks & page numbers | Diagonal see-through watermarks, `Page {n} of {total}`, legal (Bates) numbering like `CASE-{n}` |
+| Accessibility | Checker (tags, language, title, tab order, field and link descriptions, image-only pages) with automatic fixes |
+| PDF/A archiving | PDF/A-2b checker and converter |
+| Print preparation | Pre-print check (page sizes, image resolution, fonts, colours, transparency), bleed areas and crop marks |
+
+### Automate
+
+| Feature | What it does |
+|---|---|
+| Guided actions | Step lists such as "sanitize, flatten, compress 75" run on one or many files, with ready-made presets |
+| Command line | Everything above is also available from the `amrpdf` command-line tool |
 
 ## Install and run
 
