@@ -68,6 +68,16 @@ The release binaries are `target/release/amrpdf-app` (GUI) and
 `target/release/amrpdf` (CLI). On Linux the GUI needs `libxkbcommon` and GTK3
 development headers for the file dialogs.
 
+**Install on Windows** (Start menu entry, app and PDF-file icons, and "Open
+with" for PDFs): build both programs, then run the installer. Settings opens on
+the app's page; click **Set default** next to `.pdf` to make it your PDF app.
+`-Uninstall` removes it again.
+
+```powershell
+cargo build --release -p amrpdf-gui -p amrpdf-cli
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
 > **Windows note:** if linking fails with `LNK1104` and your checkout is in a
 > very deep folder, set `CARGO_TARGET_DIR` to a short path such as `C:\t`.
 
