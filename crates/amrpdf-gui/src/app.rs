@@ -266,12 +266,75 @@ pub struct App {
     x: panels::Extra,
     /// Fit the page width to the view on the next frame.
     fit_width: bool,
+    /// Width of the tool panel on the right.
+    panel_width: f32,
+    pages: PageLayout,
+    /// The page that was jumped to. It stays the current page until the user
+    /// scrolls, even if it can't reach the top (the end of a document).
+    pinned: Option<Pin>,
+}
+
+struct Pin {
+    page: usize,
+    /// Scroll position after the jump, once the view has settled.
+    at: Option<f32>,
+    settle: u8,
+}
+
+/// Where the pages sat in the scroll area last frame. Used to work out the
+/// scroll position that shows a page, or keeps the same spot after zooming.
+#[derive(Clone, Copy)]
+struct PageLayout {
+    zoom: f32,
+    /// Top of the first page.
+    first: f32,
+    /// Space between one page's bottom and the next one's top.
+    between: f32,
+    offset: Vec2,
+    view: Vec2,
+}
+
+impl Default for PageLayout {
+    fn default() -> Self {
+        PageLayout { zoom: 0.0, first: PAGE_GAP, between: PAGE_GAP * 2.0 + 20.0, offset: Vec2::ZERO, view: Vec2::ZERO }
+    }
+}
+
+impl PageLayout {
+    fn top(&self, sizes: &[(f32, f32)], page: usize, zoom: f32) -> f32 {
+        self.first + sizes[..page].iter().map(|s| s.1 * zoom + self.between).sum::<f32>()
+    }
+
+    /// The page at a height in the scroll area.
+    fn page_at(&self, sizes: &[(f32, f32)], y: f32, zoom: f32) -> usize {
+        (1..sizes.len()).take_while(|&i| self.top(sizes, i, zoom) <= y).last().unwrap_or(0)
+    }
+
+    /// Scroll position that keeps the middle of the view in place.
+    fn after_zoom(&self, sizes: &[(f32, f32)], zoom: f32) -> Vec2 {
+        let mid = self.offset + self.view / 2.0;
+        let page = self.page_at(sizes, mid.y, self.zoom);
+        let into = mid.y - self.top(sizes, page, self.zoom);
+        let h = sizes[page].1;
+        // The gap below a page doesn't grow with the zoom.
+        let into = if into > h * self.zoom { h * zoom + into - h * self.zoom } else { into * zoom / self.zoom };
+        let widest = sizes.iter().map(|s| s.0).fold(1.0, f32::max);
+        let (old_w, new_w) = ((widest * self.zoom).max(self.view.x), (widest * zoom).max(self.view.x));
+        let x = mid.x / old_w * new_w - self.view.x / 2.0;
+        Vec2::new(x, self.top(sizes, page, zoom) + into - self.view.y / 2.0).max(Vec2::ZERO)
+    }
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> Self {
-        theme::install(&cc.egui_ctx);
-        egui_extras::install_image_loaders(&cc.egui_ctx);
+        Self::with_context(&cc.egui_ctx, initial)
+    }
+
+    fn with_context(ctx: &egui::Context, initial: Option<PathBuf>) -> Self {
+        theme::install(ctx);
+        egui_extras::install_image_loaders(ctx);
+        // Ctrl + and Ctrl - zoom the page, not the whole interface.
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let mut app = App {
             doc: None,
             tool: Tool::Read,
@@ -321,6 +384,9 @@ impl App {
             privacy_report: None,
             x: Default::default(),
             fit_width: true,
+            panel_width: 0.0,
+            pages: PageLayout::default(),
+            pinned: None,
         };
         if let Some(p) = initial {
             app.open_path(p);
@@ -912,7 +978,7 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                     crate::icons::paint(ui, self.tool.name(), r, Color32::WHITE, theme::INK);
                     ui.add_space(4.0);
-                    ui.label(RichText::new(self.tool.name()).font(theme::bold(30.0)).color(theme::INK));
+                    ui.label(RichText::new(self.tool.name()).font(theme::bold(26.0)).color(theme::INK));
                 });
             });
         let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
@@ -1242,10 +1308,10 @@ impl App {
     fn organize_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, n: usize) {
         ui.label("Click thumbnails to select pages.");
         ui.horizontal(|ui| {
-            if ui.small_button("All").clicked() {
+            if ui.button("All").clicked() {
                 self.selection = (0..n).collect();
             }
-            if ui.small_button("None").clicked() {
+            if ui.button("None").clicked() {
                 self.selection.clear();
             }
             ui.label(format!("{} selected", self.selection.len()));
@@ -1331,7 +1397,9 @@ impl App {
         // Thumbnail grid.
         let ctx = ui.ctx().clone();
         let mut rendered = 0;
-        ui.horizontal_wrapped(|ui| {
+        const CELL: f32 = 116.0;
+        let columns = ((ui.available_width() + ui.spacing().item_spacing.x) / (CELL + ui.spacing().item_spacing.x)).floor().max(1.0) as usize;
+        egui::Grid::new("thumbnails").num_columns(columns).show(ui, |ui| {
             for i in 0..n {
                 let Some(doc) = &mut self.doc else { return };
                 if !doc.thumbs.contains_key(&i) && rendered < 4 {
@@ -1365,6 +1433,9 @@ impl App {
                     }
                     ui.label(RichText::new(format!("{}", i + 1)).small());
                 });
+                if (i + 1) % columns == 0 {
+                    ui.end_row();
+                }
             }
         });
         if rendered >= 4 {
@@ -1522,8 +1593,18 @@ impl App {
         let fill_forms = self.tool == Tool::FillSign && mode == Mode::None;
         let Some(doc) = &mut self.doc else { return };
         let mut renders = 0;
-        let mut first_visible = None;
-        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+        let mut area = egui::ScrollArea::both().auto_shrink([false, false]);
+        if let Some(p) = scroll_to.filter(|p| *p < doc.sizes.len()) {
+            area = area.vertical_scroll_offset((self.pages.top(&doc.sizes, p, zoom) - PAGE_GAP / 2.0).max(0.0));
+            self.pinned = Some(Pin { page: p, at: None, settle: 2 });
+        } else if self.pages.zoom > 0.0 && self.pages.zoom != zoom && !doc.sizes.is_empty() {
+            area = area.scroll_offset(self.pages.after_zoom(&doc.sizes, zoom));
+            // Zooming shouldn't change the page number.
+            self.pinned = Some(Pin { page: self.current_page, at: None, settle: 2 });
+        }
+        let mut tops = [0.0f32; 2];
+        let out = area.show(ui, |ui| {
+            let origin = ui.min_rect().top();
             ui.vertical_centered(|ui| {
                 ui.add_space(PAGE_GAP);
                 for i in 0..doc.sizes.len() {
@@ -1531,13 +1612,10 @@ impl App {
                     let size = Vec2::new(w * zoom, h * zoom);
                     let sense = if mode == Mode::None { Sense::click() } else { Sense::click_and_drag() };
                     let (rect, resp) = ui.allocate_exact_size(size, sense);
-                    if scroll_to == Some(i) {
-                        ui.scroll_to_rect(rect, Some(Align::TOP));
+                    if i < 2 {
+                        tops[i] = rect.top() - origin;
                     }
                     if ui.is_rect_visible(rect) {
-                        if first_visible.is_none() && rect.bottom() > ui.clip_rect().top() + 40.0 {
-                            first_visible = Some(i);
-                        }
                         let scale = zoom * ppp;
                         let stale = doc.textures.get(&i).is_none_or(|(s, _)| (s - scale).abs() > 0.01);
                         if stale && renders < MAX_RENDERS_PER_FRAME {
@@ -1637,11 +1715,30 @@ impl App {
                 }
             });
         });
-        if let Some(f) = first_visible {
-            if scroll_to.is_none() {
-                self.current_page = f;
+        self.pages = PageLayout {
+            zoom,
+            first: tops[0],
+            between: if doc.sizes.len() > 1 { tops[1] - tops[0] - doc.sizes[0].1 * zoom } else { self.pages.between },
+            offset: out.state.clamped_offset(),
+            view: out.inner_rect.size(),
+        };
+        let y = out.state.clamped_offset().y;
+        if let Some(pin) = &mut self.pinned {
+            match pin.at {
+                None if pin.settle > 0 => {
+                    pin.settle -= 1;
+                    ctx.request_repaint();
+                }
+                None => pin.at = Some(y),
+                Some(at) if (at - y).abs() > 2.0 => self.pinned = None,
+                Some(_) => {}
             }
         }
+        self.current_page = match &self.pinned {
+            Some(p) => p.page.min(doc.sizes.len().saturating_sub(1)),
+            // The page filling the upper part of the view.
+            None => self.pages.page_at(&doc.sizes, y + self.pages.view.y * 0.4, zoom),
+        };
         if renders >= MAX_RENDERS_PER_FRAME {
             ctx.request_repaint();
         }
@@ -1729,6 +1826,12 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.frame(ui);
+    }
+}
+
+impl App {
+    fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
         self.shortcuts(&ctx, &mut actions);
@@ -1785,10 +1888,20 @@ impl eframe::App for App {
             egui::Panel::right("options")
                 .resizable(true)
                 .default_size(330.0)
-                .min_size(270.0)
+                .min_size(290.0)
+                .max_size(520.0)
                 .show_separator_line(false)
                 .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: 0, right: gap, top: gap, bottom: 0 }))
-                .show(ui, |ui| theme::card(p).show(ui, |ui| self.tool_panel(ui, &mut actions)));
+                .show(ui, |ui| {
+                    // A child with a fixed size, so nothing inside a tool can
+                    // stretch the panel (and with it every other tool).
+                    let rect = ui.available_rect_before_wrap();
+                    ui.allocate_rect(rect, Sense::hover());
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    child.shrink_clip_rect(rect);
+                    theme::card(p).show(&mut child, |ui| self.tool_panel(ui, &mut actions));
+                    self.panel_width = rect.width();
+                });
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: gap, right: gap, top: gap, bottom: 0 }))
@@ -1841,6 +1954,99 @@ fn truncate(s: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The real interface, without a window.
+    struct Harness {
+        ctx: egui::Context,
+        app: App,
+    }
+
+    impl Harness {
+        fn open(pages: usize) -> Harness {
+            let one = amrpdf_core::convert::text_to_pdf("A page", 12.0).unwrap();
+            let bytes = pages::merge(&vec![one.as_slice(); pages]).unwrap();
+            let ctx = egui::Context::default();
+            let mut app = App::with_context(&ctx, None);
+            app.set_doc(None, bytes, None);
+            let mut h = Harness { ctx, app };
+            h.frames(6, vec![]);
+            h
+        }
+
+        fn frames(&mut self, n: usize, events: Vec<egui::Event>) {
+            for i in 0..n {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 860.0))),
+                    events: if i == 0 { events.clone() } else { vec![] },
+                    ..Default::default()
+                };
+                let mut out = self.ctx.run_ui(input, |ui| self.app.frame(ui));
+                out.textures_delta.clear(); // nothing is drawn
+            }
+        }
+
+        fn go(&mut self, page: usize) {
+            let ctx = self.ctx.clone();
+            self.app.run(&ctx, vec![Action::GoTo(page)]);
+        }
+
+        /// Page and position in it (0 to 1) at the middle of the view.
+        fn middle(&self) -> (usize, f32) {
+            let (l, sizes) = (self.app.pages, &self.app.doc.as_ref().unwrap().sizes);
+            let y = l.offset.y + l.view.y / 2.0;
+            let p = l.page_at(sizes, y, l.zoom);
+            (p, (y - l.top(sizes, p, l.zoom)) / (sizes[p].1 * l.zoom))
+        }
+    }
+
+    #[test]
+    fn no_tool_stretches_the_panel() {
+        let mut h = Harness::open(12);
+        let width = h.app.panel_width;
+        assert!((290.0..=520.0).contains(&width), "{width}");
+        for (tool, name) in Tool::ALL {
+            h.app.tool = *tool;
+            h.frames(4, vec![]);
+            assert_eq!(h.app.panel_width, width, "{name}");
+            assert!(h.app.pages.view.x > 500.0, "{name} squeezed the pages");
+        }
+    }
+
+    #[test]
+    fn page_number_is_steady_after_a_jump() {
+        let mut h = Harness::open(6);
+        for target in [1, 2, 3, 4, 5, 4, 3, 0] {
+            h.go(target);
+            for _ in 0..12 {
+                h.frames(1, vec![]);
+                assert_eq!(h.app.current_page, target);
+            }
+        }
+        // Scrolling by hand counts pages again.
+        h.go(2);
+        h.frames(6, vec![]);
+        let over = Pos2::new(600.0, 450.0);
+        h.frames(1, vec![egui::Event::PointerMoved(over)]);
+        for _ in 0..30 {
+            h.frames(3, vec![egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -150.0), phase: egui::TouchPhase::Move, modifiers: Default::default(), source: egui::MouseWheelSource::Wheel }]);
+        }
+        assert!(h.app.current_page > 2, "still on {}", h.app.current_page);
+    }
+
+    #[test]
+    fn zoom_keeps_the_same_spot() {
+        let mut h = Harness::open(20);
+        h.go(11);
+        h.frames(6, vec![]);
+        let before = h.middle();
+        for factor in [1.2, 1.2, 1.2, 1.0 / 1.2, 1.0 / 1.2, 1.0 / 1.2, 1.0 / 1.2] {
+            h.app.zoom *= factor;
+            h.frames(5, vec![]);
+            let now = h.middle();
+            assert_eq!((h.app.current_page, now.0), (11, before.0));
+            assert!((now.1 - before.1).abs() < 0.02, "{before:?} became {now:?} at {}", h.app.zoom);
+        }
+    }
 
     #[test]
     fn move_pages_earlier_and_later() {
