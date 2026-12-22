@@ -20,7 +20,7 @@ jobs:
           - { name: windows, os: windows-latest }
           # The oldest supported Linux, so the programs run on newer ones too.
           - { name: linux, os: ubuntu-22.04 }
-          - { name: macos, os: macos-15 }
+          - { name: macos, os: macos-15-intel }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     defaults:
