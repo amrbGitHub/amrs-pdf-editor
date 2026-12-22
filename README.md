@@ -110,7 +110,24 @@ I honestly made this app because I was just so tired of the fact that PDF editor
 | Guided actions | Step lists such as "sanitize, flatten, compress 75" run on one or many files, with ready-made presets |
 | Command line | Everything above is also available from the `amrpdf` command-line tool |
 
-## Install and run
+## Download for Windows
+
+Get either version from the
+[Releases page](https://github.com/amrbGitHub/amrs-pdf-editor/releases)
+(64-bit Windows 10 or 11, no administrator rights needed):
+
+| Version | File | What it does |
+|---|---|---|
+| **Installer** | `AmrsPDFEditor-…-setup.exe` | Adds the app to the Start menu and to "Open with" for PDFs. Uninstall it from Windows Settings |
+| **Portable** | `AmrsPDFEditor-…-portable.zip` | Unzip and open `Amr's PDF Editor.exe`, even from a USB stick. Adds nothing to Windows; delete the folder to remove it |
+
+The downloads aren't code-signed, so Windows may warn you the first time. You
+can check a file against `SHA256SUMS.txt` on the same page.
+
+To open PDFs with the app by default after installing, choose it under
+**Settings → Apps → Default apps**.
+
+## Build and run from source
 
 You need a recent stable [Rust toolchain](https://rustup.rs).
 
@@ -125,19 +142,18 @@ The release binaries are `target/release/amrpdf-app` (desktop app) and
 `target/release/amrpdf` (command line). On Linux the desktop app needs
 `libxkbcommon` and GTK3 development headers for the file dialogs.
 
-### Install on Windows
+### Make the Windows downloads
 
-The installer adds a Start menu entry, the app and PDF-file icons, and
-"Open with" for PDFs. Build both programs, then run it:
+With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed, this puts the
+installer and the portable zip in `dist\`:
 
 ```powershell
-cargo build --release -p amrpdf-gui -p amrpdf-cli
-powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 ```
 
-Settings then opens on the app's page: click **Set default** next to `.pdf` to
-make it your PDF app (Windows doesn't let programs do this themselves).
-`-Uninstall` removes everything again.
+Pushing a tag such as `v0.1.0` does the same on GitHub and creates a draft
+release. To install your own build directly, use `scripts\install-windows.ps1`
+(`-Uninstall` removes it again).
 
 > **Windows note:** if linking fails with `LNK1104` and your checkout is in a
 > very deep folder, set `CARGO_TARGET_DIR` to a short path such as `C:\t`.
@@ -223,7 +239,8 @@ two model files (about 12 MB) are **built into Amr's PDF Editor**, so OCR works 
 from the first launch with no setup.
 
 To use different models, put `text-detection.onnx` and `text-recognition.onnx`
-in `%APPDATA%\amrpdf\models` (Windows) or `~/.local/share/amrpdf/models`, or
+in `%APPDATA%\amrpdf\models` (Windows), the `models` folder next to the
+portable app, or `~/.local/share/amrpdf/models`, or
 pass `--models DIR` (in the app: Scan & OCR → "Use my own models…"). To build
 Amr's PDF Editor without the built-in models, use `--no-default-features` on
 `amrpdf-core`.

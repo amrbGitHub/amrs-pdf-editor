@@ -1,0 +1,32 @@
+# Pushing a tag such as v0.1.0 builds the Windows downloads and puts them on a
+# draft release, to be checked and published by hand.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check the tag matches the app version
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: cargo test --workspace --locked
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - run: scripts\package-windows.ps1
+        shell: pwsh
+      - name: Create a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --draft --generate-notes
+          --title "Amr's PDF Editor ${GITHUB_REF_NAME#v}"
+          dist/*-setup.exe dist/*-portable.zip dist/SHA256SUMS.txt

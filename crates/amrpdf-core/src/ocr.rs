@@ -22,8 +22,13 @@ pub const MODEL_URLS: [(&str, &str); 2] = [
 ];
 
 /// `%APPDATA%\amrpdf\models` on Windows, `~/.local/share/amrpdf/models` or
-/// `$XDG_DATA_HOME/amrpdf/models` elsewhere.
+/// `$XDG_DATA_HOME/amrpdf/models` elsewhere. A `models` folder next to the
+/// program wins, so the portable version keeps everything in one place.
 pub fn default_model_dir() -> PathBuf {
+    let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("models")));
+    if let Some(dir) = beside.filter(|d| d.is_dir()) {
+        return dir;
+    }
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
