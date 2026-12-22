@@ -1,34 +1,123 @@
-# Pushing a tag such as v0.1.0 builds the Windows downloads and puts them on a
-# draft release, to be checked and published by hand.
+# Builds the downloads for Windows, macOS and Linux, then installs and opens
+# each one and keeps a screenshot. Pushing a tag such as v0.2.0 also puts them
+# on a draft release, to be checked and published by hand. "Run workflow" on
+# GitHub does a trial run without a release.
 name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
-permissions:
-  contents: write
+env:
+  CARGO_TERM_COLOR: never
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          # The oldest supported Linux, so the programs run on newer ones too.
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: macos, os: macos-15 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Check the tag matches the app version
-        shell: bash
+        if: github.ref_type == 'tag'
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-      - run: cargo test --workspace --locked
-      - name: Install Inno Setup
-        run: choco install innosetup -y --no-progress
-      - run: scripts\package-windows.ps1
+      - name: Linux dependencies
+        if: matrix.name == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev xvfb mesa-vulkan-drivers
+      - name: Test
+        run: cargo test --workspace --locked --release
+
+      - name: Package (Windows)
+        if: matrix.name == 'windows'
         shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          scripts\package-windows.ps1
+      - name: Package (Linux)
+        if: matrix.name == 'linux'
+        run: bash scripts/package-linux.sh
+      - name: Package (macOS)
+        if: matrix.name == 'macos'
+        run: bash scripts/package-macos.sh
+
+      # Install the finished download and open a made-up document with it.
+      - name: Install it
+        run: |
+          mkdir -p shots
+          printf 'Visitor record (sample)\n\nFull name: Leila Marchetti\nDate of birth: 1991-04-23\nPassport number: KX5520917\nEmail: leila@example.com\n\nMs. Marchetti arrived on 3 June 2024.\n' > shots/sample.txt
+          case ${{ matrix.name }} in
+            windows)
+              powershell -NoProfile -Command "Start-Process (Get-Item dist/*-setup.exe) -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait"
+              dir="$(cygpath "$LOCALAPPDATA")/Programs/AmrPDF" ;;
+            linux)
+              sudo apt-get install -y ./dist/*.deb
+              dir=/usr/bin ;;
+            macos)
+              hdiutil attach dist/*.dmg -mountpoint /tmp/dmg -nobrowse
+              cp -R "/tmp/dmg/Amr's PDF Editor.app" /Applications/
+              hdiutil detach /tmp/dmg
+              dir="/Applications/Amr's PDF Editor.app/Contents/MacOS" ;;
+          esac
+          echo "APP_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Use the command line
+        run: |
+          "$APP_DIR/amrpdf" --version
+          "$APP_DIR/amrpdf" create shots/sample.txt -o shots/sample.pdf
+          "$APP_DIR/amrpdf" find-private shots/sample.pdf | tee shots/found.txt
+          grep -q KX5520917 shots/found.txt
+      - name: Open the app
+        timeout-minutes: 5
+        env:
+          AMRPDF_TOOL: Redact
+          AMRPDF_FIND: 1
+          AMRPDF_THEME: light
+          AMRPDF_SCREENSHOT: shots/${{ matrix.name }}.png
+        run: |
+          run=(); [ ${{ matrix.name }} = linux ] && run=(xvfb-run -a -s "-screen 0 1600x1000x24")
+          "${run[@]}" "$APP_DIR/amrpdf-app" shots/sample.pdf
+          test -s "$AMRPDF_SCREENSHOT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "check-${{ matrix.name }}", path: shots }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: download-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            dist/*-setup.exe
+            dist/*-portable.zip
+            dist/*.deb
+            dist/*-portable.tar.gz
+            dist/*.dmg
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: download-*, merge-multiple: true, path: dist }
       - name: Create a draft release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        # Leaves a release that was already published by hand alone.
-        run: >
+          GH_REPO: ${{ github.repository }}
+        # A release that was already published by hand is left alone.
+        run: |
+          cd dist
+          sha256sum * | tee SHA256SUMS.txt
           gh release view "$GITHUB_REF_NAME" ||
-          gh release create "$GITHUB_REF_NAME" --draft --generate-notes
-          --title "Amr's PDF Editor ${GITHUB_REF_NAME#v}"
-          dist/*-setup.exe dist/*-portable.zip dist/SHA256SUMS.txt
+            gh release create "$GITHUB_REF_NAME" --draft --generate-notes \
+              --title "Amr's PDF Editor ${GITHUB_REF_NAME#v}" *

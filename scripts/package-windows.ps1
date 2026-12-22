@@ -12,16 +12,9 @@ try {
         cargo build --release --locked -p amrpdf-gui -p amrpdf-cli
         if ($LASTEXITCODE) { throw 'Build failed.' }
     }
-    $json = (cargo metadata --format-version 1 --locked --filter-platform $triple) -join ''
+    # Windows PowerShell can't parse cargo's full output, so ask for the short one.
+    $meta = (cargo metadata --format-version 1 --locked --no-deps) -join '' | ConvertFrom-Json
     if ($LASTEXITCODE) { throw 'cargo metadata failed.' }
-    # Windows PowerShell's ConvertFrom-Json refuses JSON this large, so use the parser under it.
-    if ($PSVersionTable.PSEdition -eq 'Core') { $meta = $json | ConvertFrom-Json }
-    else {
-        Add-Type -AssemblyName System.Web.Extensions
-        $js = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-        $js.MaxJsonLength = [int]::MaxValue; $js.RecursionLimit = 200
-        $meta = $js.DeserializeObject($json)
-    }
     $version = ($meta.packages | Where-Object { $_.name -eq 'amrpdf-gui' }).version
     $release = Join-Path $meta.target_directory 'release'
     $dist = Join-Path $root 'dist'
@@ -35,29 +28,8 @@ try {
     Copy-Item (Join-Path $release 'amrpdf.exe') $stage
     Copy-Item 'packaging\portable-readme.txt' (Join-Path $stage 'README.txt')
     Copy-Item 'packaging\models-readme.txt' (Join-Path $stage 'models\README.txt')
-    Copy-Item 'LICENSE' (Join-Path $lic 'LICENSE.txt')
-    Copy-Item 'crates\amrpdf-core\models\LICENSE.md' (Join-Path $lic 'OCR-models.md')
-    Copy-Item 'crates\amrpdf-gui\assets\fonts\OFL.txt' (Join-Path $lic 'Allo-font-OFL.txt')
 
-    # License texts of every Rust crate used, grouped so each text appears once.
-    $texts = [ordered]@{}; $noText = @()
-    foreach ($p in ($meta.packages | Where-Object { $_.source } | Sort-Object { $_.name })) {
-        $id = "$($p.name) $($p.version) ($($p.license))"
-        $dir = Split-Path $p.manifest_path
-        $files = @(Get-ChildItem $dir -File -Recurse -Depth 3 | Where-Object { $_.Name -match '^(LICEN[SC]E|COPYING|NOTICE|COPYRIGHT|UNLICENSE|OFL|UFL)' -and $_.Extension -notin '.rs', '.py', '.html' })
-        if (-not $files) { $noText += "$id  $($p.repository)" }
-        foreach ($f in $files) {
-            $t = [IO.File]::ReadAllText($f.FullName).Replace("`r`n", "`n").Trim()
-            if (-not $texts.Contains($t)) { $texts[$t] = New-Object System.Collections.ArrayList }
-            if (-not $texts[$t].Contains($id)) { [void]$texts[$t].Add($id) }
-        }
-    }
-    $sb = New-Object System.Text.StringBuilder
-    [void]$sb.Append("Third-party Rust packages used by Amr's PDF Editor, with their license texts.`n")
-    foreach ($t in $texts.Keys) { [void]$sb.Append("`n" + ('=' * 78) + "`n" + ($texts[$t] -join "`n") + "`n" + ('-' * 78) + "`n$t`n") }
-    if ($noText) { [void]$sb.Append("`n" + ('=' * 78) + "`nThese packages don't include a license file; their stated license applies:`n" + ($noText -join "`n") + "`n") }
-    [IO.File]::WriteAllText((Join-Path $lic 'third-party.txt'), $sb.ToString())
-    Write-Host "Licenses: $($texts.Count) texts, $($noText.Count) packages without a file"
+    & (Join-Path $PSScriptRoot 'licenses.ps1') -Target $triple -Out $lic
 
     $out = @()
     if (-not $TestBuild) {

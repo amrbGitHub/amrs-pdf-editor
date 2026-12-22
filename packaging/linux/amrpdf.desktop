@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Amr's PDF Editor
+Comment=Private, offline PDF editor
+Exec=amrpdf-app %f
+Icon=amrpdf
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=amrpdf

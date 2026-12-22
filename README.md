@@ -111,22 +111,34 @@ I honestly made this app because I was just so tired of the fact that PDF editor
 | Guided actions | Step lists such as "sanitize, flatten, compress 75" run on one or many files, with ready-made presets |
 | Command line | Everything above is also available from the `amrpdf` command-line tool |
 
-## Download for Windows
+## Download
 
-Get either version from the
-[Releases page](https://github.com/amrbGitHub/amrs-pdf-editor/releases)
-(64-bit Windows 10 or 11, no administrator rights needed):
+Get the app from the
+[Releases page](https://github.com/amrbGitHub/amrs-pdf-editor/releases/latest):
 
-| Version | File | What it does |
+| System | File | What it is |
 |---|---|---|
-| **Installer** | `AmrsPDFEditor-…-setup.exe` | Adds the app to the Start menu and to "Open with" for PDFs. Uninstall it from Windows Settings |
-| **Portable** | `AmrsPDFEditor-…-portable.zip` | Unzip and open `Amr's PDF Editor.exe`, even from a USB stick. Adds nothing to Windows; delete the folder to remove it |
+| **Windows** 10 or 11 | `AmrsPDFEditor-…-setup.exe` | Installer. Adds the app to the Start menu and to "Open with" for PDFs; no administrator rights needed |
+| | `AmrsPDFEditor-…-portable.zip` | Portable: unzip and open `Amr's PDF Editor.exe`, even from a USB stick |
+| **macOS** 11 or newer | `AmrsPDFEditor-…-macos.dmg` | Drag the app to Applications. Runs on Apple silicon and Intel |
+| **Linux** (64-bit, 2022 or newer) | `AmrsPDFEditor-…-linux-x64.deb` | Package for Debian, Ubuntu, Mint and relatives |
+| | `AmrsPDFEditor-…-linux-x64-portable.tar.gz` | Portable: unpack and run `./amrpdf-app` |
 
-The downloads aren't code-signed, so Windows may warn you the first time. You
-can check a file against `SHA256SUMS.txt` on the same page.
+**The macOS and Linux versions are new.** They're built, opened and tested
+automatically, but haven't had everyday use yet. Please
+[report anything odd](https://github.com/amrbGitHub/amrs-pdf-editor/issues).
 
-To open PDFs with the app by default after installing, choose it under
-**Settings → Apps → Default apps**.
+The app isn't registered with Microsoft or Apple, so your system may stop it
+the first time:
+
+- **Windows:** choose **More info**, then **Run anyway**.
+- **macOS:** open **System Settings → Privacy & Security** and choose
+  **Open Anyway**.
+
+You can check any file against `SHA256SUMS.txt` on the same page. To make this
+your PDF app on Windows, choose it under **Settings → Apps → Default apps**. On
+a Mac, open PDFs from inside the app or drag them onto its window; opening them
+from Finder isn't supported yet.
 
 ## Build and run from source
 
@@ -143,18 +155,19 @@ The release binaries are `target/release/amrpdf-app` (desktop app) and
 `target/release/amrpdf` (command line). On Linux the desktop app needs
 `libxkbcommon` and GTK3 development headers for the file dialogs.
 
-### Make the Windows downloads
+### Make the downloads
 
-With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed, this puts the
-installer and the portable zip in `dist\`:
+Each script puts its files in `dist/`:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
-```
+| System | Script | Also needs |
+|---|---|---|
+| Windows | `scripts\package-windows.ps1` | [Inno Setup 6](https://jrsoftware.org/isinfo.php) |
+| macOS | `scripts/package-macos.sh` | Xcode command line tools, PowerShell |
+| Linux | `scripts/package-linux.sh` | `dpkg-deb`, PowerShell |
 
-Pushing a tag such as `v0.1.0` does the same on GitHub and creates a draft
-release. To install your own build directly, use `scripts\install-windows.ps1`
-(`-Uninstall` removes it again).
+Pushing a tag such as `v0.2.0` makes all of them on GitHub and creates a draft
+release. To install your own Windows build directly, use
+`scripts\install-windows.ps1` (`-Uninstall` removes it again).
 
 > **Windows note:** if linking fails with `LNK1104` and your checkout is in a
 > very deep folder, set `CARGO_TARGET_DIR` to a short path such as `C:\t`.

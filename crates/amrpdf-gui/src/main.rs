@@ -21,6 +21,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: viewport
             .with_title("Amr's PDF Editor")
+            .with_app_id("amrpdf") // matches amrpdf.desktop on Linux
             .with_inner_size([1280.0, 860.0])
             .with_min_inner_size([720.0, 480.0])
             .with_decorations(false)
