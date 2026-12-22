@@ -7,7 +7,7 @@ fn main() {
         res.set_icon("../amrpdf-gui/assets/logo.ico")
             .set("ProductName", "Amr's PDF Editor")
             .set("FileDescription", "Amr's PDF Editor command line")
-            .set("LegalCopyright", "MIT OR Apache-2.0");
+            .set("LegalCopyright", "Copyright (c) 2026 Amr Belbeisi and contributors. MIT License.");
         if let Err(e) = res.compile() {
             println!("cargo:warning=could not embed the app icon: {e}");
         }

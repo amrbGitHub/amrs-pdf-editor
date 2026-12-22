@@ -35,7 +35,7 @@ try {
     Copy-Item (Join-Path $release 'amrpdf.exe') $stage
     Copy-Item 'packaging\portable-readme.txt' (Join-Path $stage 'README.txt')
     Copy-Item 'packaging\models-readme.txt' (Join-Path $stage 'models\README.txt')
-    Copy-Item 'LICENSE-MIT', 'LICENSE-APACHE' $lic
+    Copy-Item 'LICENSE' (Join-Path $lic 'LICENSE.txt')
     Copy-Item 'crates\amrpdf-core\models\LICENSE.md' (Join-Path $lic 'OCR-models.md')
     Copy-Item 'crates\amrpdf-gui\assets\fonts\OFL.txt' (Join-Path $lic 'Allo-font-OFL.txt')
 

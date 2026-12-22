@@ -1007,6 +1007,8 @@ impl App {
                 ui.add_space(4.0);
                 self.mode_button(ui, Mode::Redact, "Mark areas");
                 ui.add_space(6.0);
+                self.private_info_panel(ui, actions);
+                ui.add_space(6.0);
                 if !self.redactions.is_empty() {
                     theme::note_box(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
@@ -1016,16 +1018,18 @@ impl App {
                         }
                     });
                 } else {
-                    ui.label(RichText::new("Nothing marked yet.").weak());
+                    ui.label(RichText::new("No areas marked by hand.").weak());
                 }
+                let ticked = self.ticked_findings();
                 if ui.add_enabled(!self.redactions.is_empty(), egui::Button::new("↺ Clear marks")).clicked() {
                     self.redactions.clear();
                 }
                 ui.add(egui::Slider::new(&mut self.redact_dpi, 72.0..=300.0).text("quality (DPI)"));
                 ui.add_space(6.0);
-                let apply = ui.add_enabled(!self.redactions.is_empty(), egui::Button::new(RichText::new("Apply redactions").font(theme::semibold(15.0)).color(theme::pal(ui).primary_fg)).fill(theme::pal(ui).primary_bg).min_size(Vec2::new(ui.available_width(), 44.0)));
+                let apply = ui.add_enabled(!self.redactions.is_empty() || !ticked.is_empty(), egui::Button::new(RichText::new("Apply redactions").font(theme::semibold(15.0)).color(theme::pal(ui).primary_fg)).fill(theme::pal(ui).primary_bg).min_size(Vec2::new(ui.available_width(), 44.0)));
                 if apply.clicked() {
-                    let list = std::mem::take(&mut self.redactions);
+                    let mut list = std::mem::take(&mut self.redactions);
+                    list.extend(ticked);
                     let dpi = self.redact_dpi;
                     let pages: BTreeSet<usize> = list.iter().map(|r| r.page).collect();
                     actions.push(Action::Edit(
@@ -1504,6 +1508,7 @@ impl App {
     fn page_view(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let ppp = ui.ctx().pixels_per_point();
         let mode = self.mode;
+        let tool = self.tool;
         let scroll_to = self.scroll_to.take();
         let ctx = ui.ctx().clone();
         let pal = theme::pal(ui);
@@ -1597,6 +1602,9 @@ impl App {
                     }
                     if mode != Mode::None && resp.hovered() {
                         ctx.set_cursor_icon(if mode.is_drag() { egui::CursorIcon::Crosshair } else { egui::CursorIcon::Cell });
+                    }
+                    if tool == Tool::Redact {
+                        panels::draw_findings(&self.x, ui.painter(), rect.min, zoom, i);
                     }
                     // Pending redactions.
                     for r in self.redactions.iter().filter(|r| r.page == i) {
@@ -1724,6 +1732,10 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
         self.shortcuts(&ctx, &mut actions);
+        if self.shot.as_ref().is_some_and(|s| s.frames_seen() == 1) && shot::Shot::find_private_info() {
+            self.start_private_info();
+        }
+        let searching = self.searching_private_info();
         if let Some(shot) = &mut self.shot {
             if shot.frames_seen() == 0 {
                 if let Some(t) = shot::Shot::theme() {
@@ -1735,7 +1747,10 @@ impl eframe::App for App {
                     }
                 }
             }
-            shot.tick(&ctx);
+            // Wait for a search to finish before taking the picture.
+            if !(searching && shot.frames_seen() > 2) {
+                shot.tick(&ctx);
+            }
         }
 
         let p = theme::pal(ui);

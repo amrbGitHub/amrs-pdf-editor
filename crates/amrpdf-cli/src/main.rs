@@ -11,7 +11,7 @@ use amrpdf_core::redact::{self, Redaction};
 use amrpdf_core::edit::{self, LinkTarget};
 use amrpdf_core::forms::NewField;
 use amrpdf_core::sign::{self, SignOptions, Signer};
-use amrpdf_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, preflight, xfdf};
+use amrpdf_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, pii, preflight, xfdf};
 use amrpdf_core::{forms, info, optimize, privacy, security, text, Color, ViewRect};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -106,6 +106,26 @@ enum Cmd {
         output: PathBuf,
         #[arg(long = "area", required = true)]
         areas: Vec<String>,
+        #[arg(long, default_value_t = 150.0)]
+        dpi: f32,
+    },
+    /// List names, ID numbers, emails and other private details, and optionally redact them.
+    ///
+    /// Always check the result: no search finds everything.
+    FindPrivate {
+        input: PathBuf,
+        /// Write a copy with everything listed permanently blacked out
+        #[arg(short, long)]
+        redact: Option<PathBuf>,
+        /// Only these: names, birth-dates, ids, passport-codes, government, cards, bank, emails, phones, addresses, dates
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
+        /// Leave these out (same names)
+        #[arg(long, value_delimiter = ',')]
+        skip: Vec<String>,
+        /// Folder with your own OCR models
+        #[arg(long)]
+        models: Option<PathBuf>,
         #[arg(long, default_value_t = 150.0)]
         dpi: f32,
     },
@@ -690,6 +710,37 @@ fn run(cli: Cli) -> Result<()> {
             }
             write(&output, &redact::redact(&b, &list, dpi)?)?;
             println!("redacted pages were rasterised: hidden text under them is permanently gone.");
+        }
+        Cmd::FindPrivate { input, redact: output, only, skip, models, dpi } => {
+            for k in only.iter().chain(&skip) {
+                if !pii::Kind::ALL.iter().any(|x| x.id() == k) {
+                    let all: Vec<_> = pii::Kind::ALL.iter().map(|x| x.id()).collect();
+                    bail!("unknown kind '{k}'; use one of: {}", all.join(", "));
+                }
+            }
+            let b = ctx.read(&input)?;
+            let engine = match &models {
+                Some(d) => Some(ocr::Ocr::open(Some(d))?),
+                None => ocr::Ocr::open(None).ok(),
+            };
+            let report = pii::find(&b, engine.as_ref(), &|_| {})?;
+            let wanted = |k: pii::Kind| {
+                let id = k.id().to_string();
+                (if only.is_empty() { k.on_by_default() } else { only.contains(&id) }) && !skip.contains(&id)
+            };
+            let list: Vec<_> = report.findings.iter().filter(|f| wanted(f.kind)).collect();
+            for f in &list {
+                println!("page {}\t{}\t{}", f.page + 1, f.kind.id(), f.text);
+            }
+            println!("{} found. Check the pages yourself too: this can miss things.", list.len());
+            if !report.unchecked.is_empty() {
+                let pages: Vec<_> = report.unchecked.iter().map(|p| (p + 1).to_string()).collect();
+                println!("pictures on page {} could not be read", pages.join(", "));
+            }
+            if let Some(output) = output {
+                let marks: Vec<Redaction> = list.iter().map(|f| f.redaction()).collect();
+                write(&output, &redact::redact(&b, &marks, dpi)?)?;
+            }
         }
         Cmd::AddText { input, output, page: p, x, y, text, size, color: c } => {
             let o = Overlay::Text { page: page(p)?, x, y, text, size, color: color(&c)?, bold: false };

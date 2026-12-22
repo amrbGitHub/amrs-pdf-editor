@@ -5,7 +5,7 @@
 //! ```
 //!
 //! The app opens, waits for the pages to render, saves a PNG of the window
-//! and quits. Nothing happens unless `AMRPDF_SCREENSHOT` is set.
+//! and quits. With `AMRPDF_FIND=1` it first runs "Find private info". Nothing happens unless `AMRPDF_SCREENSHOT` is set.
 
 use eframe::egui;
 use std::path::PathBuf;
@@ -30,6 +30,10 @@ impl Shot {
             "dark" => Some(egui::Theme::Dark),
             _ => None,
         }
+    }
+
+    pub fn find_private_info() -> bool {
+        std::env::var_os("AMRPDF_FIND").is_some()
     }
 
     pub fn frames_seen(&self) -> u32 {

@@ -26,7 +26,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+        # Leaves a release that was already published by hand alone.
         run: >
+          gh release view "$GITHUB_REF_NAME" ||
           gh release create "$GITHUB_REF_NAME" --draft --generate-notes
           --title "Amr's PDF Editor ${GITHUB_REF_NAME#v}"
           dist/*-setup.exe dist/*-portable.zip dist/SHA256SUMS.txt

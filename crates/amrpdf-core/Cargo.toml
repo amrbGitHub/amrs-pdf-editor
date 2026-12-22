@@ -28,3 +28,4 @@ p12-keystore = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 ocrs = "0.14"
 rten = "0.28"
+regex = "1"

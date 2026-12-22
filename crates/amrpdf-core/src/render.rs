@@ -24,7 +24,7 @@ impl RgbaImage {
 
 /// A parsed document ready for rendering.
 pub struct Renderer {
-    pdf: Pdf,
+    pub(crate) pdf: Pdf,
 }
 
 impl Renderer {

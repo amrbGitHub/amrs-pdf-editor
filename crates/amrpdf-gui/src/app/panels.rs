@@ -9,9 +9,11 @@ use amrpdf_core::annotate::{self, Comment};
 use amrpdf_core::edit::{self, LinkTarget};
 use amrpdf_core::forms::{self, NewField};
 use amrpdf_core::overlay::{self, Overlay};
+use amrpdf_core::redact::Redaction;
 use amrpdf_core::sign::{self, SignOptions, SignatureInfo, Signer};
-use amrpdf_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, preflight, text, xfdf, Color, ViewRect};
+use amrpdf_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, pii, preflight, text, xfdf, Color, ViewRect};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 
 type Job = mpsc::Receiver<Result<(Vec<u8>, usize), String>>;
@@ -57,6 +59,8 @@ pub(super) struct Extra {
     ocr_force: bool,
     ocr_dpi: f32,
     ocr_job: Option<Job>,
+    private: Option<PrivateScan>,
+    pii_job: Option<PiiJob>,
     pub(super) measure_ratio: f32,
     pub(super) measure_unit: String,
     pub(super) measurements: Vec<Measurement>,
@@ -100,6 +104,8 @@ impl Default for Extra {
             ocr_force: false,
             ocr_dpi: 300.0,
             ocr_job: None,
+            private: None,
+            pii_job: None,
             measure_ratio: 1.0,
             measure_unit: "mm".into(),
             measurements: Vec::new(),
@@ -123,6 +129,37 @@ impl Default for Extra {
 }
 
 const FIELD_KINDS: [&str; 5] = ["Text", "Multi-line text", "Checkbox", "Dropdown", "Signature"];
+
+type PiiResult = Result<pii::Report, String>;
+
+/// A private info search running in the background.
+struct PiiJob {
+    rx: mpsc::Receiver<PiiResult>,
+    bytes: Arc<Vec<u8>>,
+    done: Arc<AtomicUsize>,
+    pages: usize,
+}
+
+/// Search results being reviewed, and the exact document they belong to.
+struct PrivateScan {
+    bytes: Arc<Vec<u8>>,
+    items: Vec<(bool, pii::Finding)>,
+    unchecked: Vec<usize>,
+}
+
+/// Outline findings on the page. The text stays readable until it's applied.
+pub(super) fn draw_findings(x: &Extra, painter: &egui::Painter, origin: egui::Pos2, zoom: f32, page: usize) {
+    for (on, f) in x.private.iter().flat_map(|s| &s.items).filter(|(_, f)| f.page == page) {
+        let r = f.redaction().rect;
+        let r = egui::Rect::from_min_size(origin + egui::vec2(r.x, r.y) * zoom, egui::vec2(r.w, r.h) * zoom);
+        if *on {
+            painter.rect_filled(r, 2, theme::PINK.gamma_multiply(0.3));
+            painter.rect_stroke(r, 2, egui::Stroke::new(1.5, theme::INK), egui::StrokeKind::Outside);
+        } else {
+            painter.rect_stroke(r, 2, egui::Stroke::new(1.0, egui::Color32::GRAY), egui::StrokeKind::Outside);
+        }
+    }
+}
 
 fn heading(ui: &mut egui::Ui, s: &str) {
     ui.add_space(4.0);
@@ -284,8 +321,9 @@ impl App {
         true
     }
 
-    /// Finish background jobs (OCR).
+    /// Finish background jobs (OCR and the private info search).
     pub(super) fn poll_jobs(&mut self, ctx: &egui::Context) {
+        self.poll_private_info(ctx);
         let Some(rx) = &self.x.ocr_job else { return };
         match rx.try_recv() {
             Ok(Ok((out, words))) => {
@@ -585,6 +623,112 @@ impl App {
                 .ok();
             self.x.ocr_job = Some(rx);
         }
+    }
+
+    pub(super) fn searching_private_info(&self) -> bool {
+        self.x.pii_job.is_some()
+    }
+
+    pub(super) fn start_private_info(&mut self) {
+        // Typed form answers count too.
+        self.apply_form_values();
+        let Some(doc) = &self.doc else { return };
+        let (bytes, dir, pages) = (doc.bytes.clone(), self.x.ocr_dir.clone(), doc.sizes.len());
+        let done = Arc::new(AtomicUsize::new(0));
+        let (tx, rx) = mpsc::channel();
+        let (b, d) = (bytes.clone(), done.clone());
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                let ocr = ocr::Ocr::open(dir.as_deref()).ok();
+                let r = pii::find(&b, ocr.as_ref(), &|n| d.store(n, Ordering::Relaxed)).map_err(|e| e.to_string());
+                let _ = tx.send(r);
+            })
+            .ok();
+        self.x.private = None;
+        self.x.pii_job = Some(PiiJob { rx, bytes, done, pages });
+    }
+
+    fn poll_private_info(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.x.pii_job else { return };
+        let result = match job.rx.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+            Err(mpsc::TryRecvError::Disconnected) => Err("The search stopped unexpectedly".into()),
+            Ok(r) => r,
+        };
+        let job = self.x.pii_job.take().expect("checked above");
+        match result {
+            // The document changed meanwhile: positions may no longer match.
+            Ok(_) if !self.doc.as_ref().is_some_and(|d| Arc::ptr_eq(&d.bytes, &job.bytes)) => {
+                self.status = "The document changed during the search. Search again.".into();
+            }
+            Ok(r) => {
+                self.status = format!("Found {} possible private detail(s). Check them before applying.", r.findings.len());
+                self.x.private = Some(PrivateScan { bytes: job.bytes, items: r.findings.into_iter().map(|f| (f.kind.on_by_default(), f)).collect(), unchecked: r.unchecked });
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Findings the user left ticked.
+    pub(super) fn ticked_findings(&self) -> Vec<Redaction> {
+        self.x.private.iter().flat_map(|s| &s.items).filter(|(on, _)| *on).map(|(_, f)| f.redaction()).collect()
+    }
+
+    pub(super) fn private_info_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        // Positions only fit the exact document that was searched.
+        if self.x.private.as_ref().is_some_and(|s| !self.doc.as_ref().is_some_and(|d| Arc::ptr_eq(&d.bytes, &s.bytes))) {
+            self.x.private = None;
+        }
+        if let Some(job) = &self.x.pii_job {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(format!("Searching: {} of {} pages", job.done.load(Ordering::Relaxed), job.pages));
+            });
+            return;
+        }
+        if ui.add_enabled(self.doc.is_some(), egui::Button::new("⌕ Find private info")).on_hover_text("Looks for names, birth dates, ID and card numbers, emails, phone numbers and addresses. Runs on this computer.").clicked() {
+            self.start_private_info();
+            return;
+        }
+        let Some(scan) = &mut self.x.private else {
+            return note(ui, "Finds names, ID numbers, emails and more for you to check. Nothing leaves this computer.");
+        };
+        if !scan.unchecked.is_empty() {
+            let pages = scan.unchecked.iter().map(|p| (p + 1).to_string()).collect::<Vec<_>>().join(", ");
+            ui.colored_label(theme::warn(ui), format!("Pictures on page {pages} couldn't be read. Check them yourself."));
+        }
+        if scan.items.is_empty() {
+            ui.label("Nothing found. Check the pages yourself too.");
+            return;
+        }
+        theme::note_box(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let on = scan.items.iter().filter(|(on, _)| *on).count();
+            ui.label(RichText::new(format!("{on} OF {} TICKED", scan.items.len())).font(theme::bold(11.0)));
+            egui::ScrollArea::vertical().id_salt("findings").max_height(320.0).show(ui, |ui| for kind in pii::Kind::ALL {
+                let (total, on) = scan.items.iter().filter(|(_, f)| f.kind == kind).fold((0, 0), |(t, o), (on, _)| (t + 1, o + *on as usize));
+                if total == 0 {
+                    continue;
+                }
+                ui.add_space(4.0);
+                let mut all = on == total;
+                if ui.add(egui::Checkbox::new(&mut all, RichText::new(format!("{} ({total})", kind.label())).font(theme::semibold(14.0))).indeterminate(on > 0 && on < total)).changed() {
+                    scan.items.iter_mut().filter(|(_, f)| f.kind == kind).for_each(|(on, _)| *on = all);
+                }
+                for (on, f) in scan.items.iter_mut().filter(|(_, f)| f.kind == kind) {
+                    ui.horizontal(|ui| {
+                        ui.add_space(14.0);
+                        ui.checkbox(on, "");
+                        let text = RichText::new(format!("p{}  {}", f.page + 1, f.text)).small();
+                        if ui.add(egui::Label::new(text).truncate().sense(egui::Sense::click())).on_hover_text("Show this page").clicked() {
+                            actions.push(Action::GoTo(f.page));
+                        }
+                    });
+                }
+            });
+        });
+        note(ui, "This can miss things or pick the wrong ones. Read every page, untick mistakes, and use Mark areas for anything missing, such as faces and signatures. Then use Privacy check to remove hidden details such as the author's name.");
     }
 
     pub(super) fn measure_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {

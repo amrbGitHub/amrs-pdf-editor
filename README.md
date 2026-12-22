@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#license"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-B9D7FF?style=flat-square&labelColor=121212"></a>
+  <a href="#license"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-B9D7FF?style=flat-square&labelColor=121212"></a>
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-FFD9A8?style=flat-square&labelColor=121212">
   <img alt="unsafe forbidden in the core" src="https://img.shields.io/badge/unsafe-forbidden-B8F2C8?style=flat-square&labelColor=121212">
   <img alt="No network access" src="https://img.shields.io/badge/network-none-FFB3D1?style=flat-square&labelColor=121212">
@@ -24,7 +24,7 @@ PDF jobs entirely on your own computer.
 
 | 🔒 Private | 🦀 Memory-safe | 🆓 Free |
 |---|---|---|
-| No network code at all: no uploads, accounts, telemetry or update checks. | Pure Rust from file parsing to rendering. No PDFium, MuPDF or Ghostscript, and the core library forbids `unsafe` code. | Every tool is included, with no paid tier. Dual-licensed MIT or Apache-2.0. |
+| No network code at all: no uploads, accounts, telemetry or update checks. | Pure Rust from file parsing to rendering. No PDFium, MuPDF or Ghostscript, and the core library forbids `unsafe` code. | Every tool is included, with no paid tier. MIT-licensed: use it, change it and share it, with credit. |
 
 ## Screenshots
 
@@ -87,6 +87,7 @@ I honestly made this app because I was just so tired of the fact that PDF editor
 | Feature | What it does |
 |---|---|
 | Redact | **Real redaction**: affected pages are flattened so the hidden content is gone from the file, not just covered |
+| Find private info | Lists names, birth dates, ID, card and social insurance numbers, passport code lines, emails, phone numbers and addresses for you to check, then redacts the ones you keep. Works on scans too, all on your computer |
 | Password protection | **AES-256** (PDF 2.0) with print, copy and edit permissions; remove a password you know |
 | Privacy check | Shows and removes hidden metadata, scripts, auto-run actions and attachments |
 | JavaScript | Lists every script in a document; add or remove them. The app itself **never runs** JavaScript |
@@ -186,6 +187,8 @@ batches.
 amrpdf info scan.pdf                      # properties + privacy warnings
 amrpdf sanitize scan.pdf -o clean.pdf     # strip metadata, JS, attachments
 amrpdf redact passport.pdf -o safe.pdf --area "1:40,120,300,30"   # page:x,y,w,h in points from the top-left
+amrpdf find-private letter.pdf                                     # list names, ID numbers, emails...
+amrpdf find-private letter.pdf --redact safe.pdf --skip phones     # ...and black them out
 amrpdf protect safe.pdf -o locked.pdf --user-password 'correct horse'
 amrpdf --password 'correct horse' unlock locked.pdf -o open.pdf
 amrpdf merge a.pdf b.pdf c.pdf -o all.pdf
@@ -248,7 +251,8 @@ Amr's PDF Editor without the built-in models, use `--no-default-features` on
 The built-in models are *Ocrs models (https://github.com/robertknight/ocrs-models),
 trained on the HierText dataset by Google Research. Licensed under CC BY-SA 4.0.*
 See [`crates/amrpdf-core/models/LICENSE.md`](crates/amrpdf-core/models/LICENSE.md).
-They are the only part of Amr's PDF Editor that isn't MIT/Apache.
+They are the only part of Amr's PDF Editor that isn't MIT-licensed
+(apart from the fonts, see [License](#license)).
 
 ## Architecture
 
@@ -272,6 +276,10 @@ crates/
 
 ## Security model and limitations
 
+- **Find private info** uses rules, not AI: numbers with check digits are
+  verified, and names are found next to labels such as "Surname:" and then
+  wherever they appear again. A name that never follows a label is missed, so
+  always read the pages yourself before sharing a file.
 - **Redaction** turns each affected page into an image (150 DPI by default) and
   deletes its text, vector content, annotations and form fields. Text on
   those pages can no longer be selected. Pages without redactions are not
@@ -311,9 +319,10 @@ Contributions are welcome, especially on items from the limitations above.
 
 ## License
 
-Amr's PDF Editor is dual-licensed under [MIT](LICENSE-MIT) or
-[Apache-2.0](LICENSE-APACHE), at your option. Unless you say otherwise, any
-contribution you submit is dual-licensed the same way, without extra terms.
+Amr's PDF Editor is free and open source under the [MIT License](LICENSE). You
+can download it, change it, share it and use it in your own projects, even
+commercial ones, as long as you keep the copyright and license notice.
+Contributions are welcome and are shared under the same license.
 
 Parts that come from others keep their own licenses:
 

@@ -13,6 +13,7 @@
 //! | [`security`]  | AES-256 password protection, password removal                |
 //! | [`privacy`]   | Strip metadata, JavaScript, embedded files                   |
 //! | [`redact`]    | Irreversible redaction by rasterising the page               |
+//! | [`pii`]       | Suggests private details to redact                          |
 //! | [`overlay`]   | Text, stamps, watermarks, page numbers, ink signatures       |
 //! | [`annotate`]  | Comments: sticky notes, highlights, boxes                    |
 //! | [`forms`]     | List and fill AcroForm fields                                |
@@ -32,8 +33,10 @@ pub mod export;
 pub mod forms;
 pub mod index;
 pub mod javascript;
+pub mod layout;
 pub mod ocr;
 pub mod pdfa;
+pub mod pii;
 pub mod preflight;
 pub mod geometry;
 pub mod info;
