@@ -49,7 +49,7 @@ PDF jobs entirely on your own computer.
 
 
 ## Why I made this
-I honestly made this app because I was just so tired of the fact that PDF editors had paywalls to certain features like cropping a PDF, CROPPING...... CROPPING!!!!! You seriously expect me to buy a premium version of a PDF EDITOR just to be able to crop my PDF. This whole project was done in spite of that, so whoever manage to stumble upon this repo. I hope you know I did this for you, please enjoy and reach out to me if you have any feedback (Contributions encouraged).
+I honestly made this app because I was just so tired of the fact that PDF editors had paywalls to certain features like cropping a PDF, CROPPING...... CROPPING!!!!! You seriously expect me to buy a premium version of a PDF EDITOR just to be able to crop my PDF. This whole project was done in spite of that, so whoever managed to stumble upon this repo. I hope you know I did this for you, please enjoy and reach out to me if you have any feedback (Contributions encouraged).
 
 ## Features
 
