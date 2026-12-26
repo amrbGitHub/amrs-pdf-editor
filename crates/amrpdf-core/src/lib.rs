@@ -1,7 +1,7 @@
 //! # amrpdf-core
 //!
 //! A local-first PDF toolkit. Every operation takes PDF bytes in and returns
-//! PDF bytes out, never touches the network, and contains no `unsafe` code.
+//! PDF bytes out, never contacts the internet, and contains no `unsafe` code.
 //!
 //! The crate is organised by feature:
 //!
@@ -18,6 +18,7 @@
 //! | [`annotate`]  | Comments: sticky notes, highlights, boxes                    |
 //! | [`forms`]     | List and fill AcroForm fields                                |
 //! | [`convert`]   | Images -> PDF, pages -> PNG/JPEG                             |
+//! | [`html`]      | HTML -> PDF with an installed browser, kept offline          |
 //! | [`text`]      | Text extraction and document comparison                      |
 //! | [`info`]      | Document properties                                         |
 
@@ -31,6 +32,7 @@ pub mod convert;
 pub mod edit;
 pub mod export;
 pub mod forms;
+pub mod html;
 pub mod index;
 pub mod javascript;
 pub mod layout;

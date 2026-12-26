@@ -214,7 +214,7 @@ pub fn find_libreoffice() -> Option<PathBuf> {
     candidates.iter().map(PathBuf::from).find(|p| p.is_file())
 }
 
-/// Convert a Word/Excel/PowerPoint/ODF/RTF/HTML file to PDF using a local
+/// Convert a Word/Excel/PowerPoint/ODF/RTF file to PDF using a local
 /// LibreOffice (runs offline, headless).
 pub fn office_to_pdf(input: &Path) -> Result<Vec<u8>> {
     let soffice = find_libreoffice().ok_or_else(|| {

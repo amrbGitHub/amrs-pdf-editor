@@ -11,7 +11,7 @@ use amrpdf_core::redact::{self, Redaction};
 use amrpdf_core::edit::{self, LinkTarget};
 use amrpdf_core::forms::NewField;
 use amrpdf_core::sign::{self, SignOptions, Signer};
-use amrpdf_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, pii, preflight, xfdf};
+use amrpdf_core::{html, accessibility, attachments, batch, export, index, javascript, ocr, pdfa, pii, preflight, xfdf};
 use amrpdf_core::{forms, info, optimize, privacy, security, text, Color, ViewRect};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -245,7 +245,8 @@ enum Cmd {
         #[arg(long)]
         jpeg: bool,
     },
-    /// Create a PDF from images (one per page) or a .txt file.
+    /// Create a PDF from images (one per page), or a web page (.html), text,
+    /// Markdown or office file.
     Create {
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
@@ -835,7 +836,13 @@ fn run(cli: Cli) -> Result<()> {
                 write(&output, &convert::text_to_pdf(&fs::read_to_string(&inputs[0])?, 11.0)?)?;
             } else if inputs.len() == 1 && ext == "md" {
                 write(&output, &export::markdown_to_pdf(&fs::read_to_string(&inputs[0])?)?)?;
-            } else if inputs.len() == 1 && matches!(ext.as_str(), "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx" | "odp" | "html" | "htm") {
+            } else if inputs.len() == 1 && html::is_html(&inputs[0]) {
+                let c = html::to_pdf(&inputs[0])?;
+                write(&output, &c.pdf)?;
+                if c.blocked > 0 {
+                    eprintln!("{} online item(s) were left out: pages are converted without internet access", c.blocked);
+                }
+            } else if inputs.len() == 1 && matches!(ext.as_str(), "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx" | "odp") {
                 write(&output, &export::office_to_pdf(&inputs[0])?)?;
             } else {
                 let imgs = inputs.iter().map(fs::read).collect::<std::io::Result<Vec<_>>>()?;

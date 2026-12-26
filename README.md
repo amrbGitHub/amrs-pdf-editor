@@ -96,7 +96,7 @@ I honestly made this app because I was just so tired of the fact that PDF editor
 
 | Feature | What it does |
 |---|---|
-| Create PDFs | From images (JPEGs aren't re-encoded), text and Markdown; Word, Excel, PowerPoint, ODF, RTF and HTML through a local [LibreOffice](https://www.libreoffice.org), if installed |
+| Create PDFs | From images (JPEGs aren't re-encoded), text and Markdown; **web pages (HTML)** through the Edge, Chrome, Chromium or Brave already on your computer, kept offline; Word, Excel, PowerPoint, ODF and RTF through a local [LibreOffice](https://www.libreoffice.org), if installed |
 | Export | Word (.docx), HTML, Markdown, text, and PNG/JPEG pages at any resolution |
 | Compress | Drops unused data, re-encodes and downsamples images; never makes a file larger |
 | Watermarks & page numbers | Diagonal see-through watermarks, `Page {n} of {total}`, legal (Bates) numbering like `CASE-{n}` |
@@ -242,6 +242,7 @@ amrpdf attach report.pdf video.mp4 data.xlsx -o bundle.pdf
 amrpdf scripts suspicious.pdf
 amrpdf convert doc.pdf -o doc.docx             # .docx, .html, .md, .txt
 amrpdf create letter.docx -o letter.pdf        # needs LibreOffice
+amrpdf create page.html -o page.pdf            # needs Edge, Chrome, Chromium or Brave
 amrpdf index ~/Documents && amrpdf find ~/Documents "passport number"
 amrpdf batch *.pdf --preset share -o shared/   # see `amrpdf actions`
 ```
@@ -297,6 +298,11 @@ crates/
   deletes its text, vector content, annotations and form fields. Text on
   those pages can no longer be selected. Pages without redactions are not
   changed.
+- **HTML files** are laid out by a browser that's already installed, running
+  hidden with an empty profile and no internet access. Images, fonts and scripts
+  a page loads from the web are left out, and the app tells you how many. Files
+  in the same folder as the page, or in folders inside it, are used. Browsers
+  installed as a Linux snap aren't supported.
 - **Encryption** uses the standard PDF AES-256 handler, which any modern PDF
   reader can open. The owner password is random unless you set one.
 - **Sanitize** removes hidden data but leaves what is visible on the page. To

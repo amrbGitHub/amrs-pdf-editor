@@ -11,7 +11,7 @@ use amrpdf_core::forms::{self, NewField};
 use amrpdf_core::overlay::{self, Overlay};
 use amrpdf_core::redact::Redaction;
 use amrpdf_core::sign::{self, SignOptions, SignatureInfo, Signer};
-use amrpdf_core::{accessibility, attachments, batch, export, index, javascript, ocr, pdfa, pii, preflight, text, xfdf, Color, ViewRect};
+use amrpdf_core::{html, accessibility, attachments, batch, export, index, javascript, ocr, pdfa, pii, preflight, text, xfdf, Color, ViewRect};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
@@ -59,6 +59,7 @@ pub(super) struct Extra {
     ocr_force: bool,
     ocr_dpi: f32,
     ocr_job: Option<Job>,
+    html_job: Option<HtmlJob>,
     private: Option<PrivateScan>,
     pii_job: Option<PiiJob>,
     pub(super) measure_ratio: f32,
@@ -104,6 +105,7 @@ impl Default for Extra {
             ocr_force: false,
             ocr_dpi: 300.0,
             ocr_job: None,
+            html_job: None,
             private: None,
             pii_job: None,
             measure_ratio: 1.0,
@@ -129,6 +131,14 @@ impl Default for Extra {
 }
 
 const FIELD_KINDS: [&str; 5] = ["Text", "Multi-line text", "Checkbox", "Dropdown", "Signature"];
+
+/// A web page being converted in the background.
+struct HtmlJob {
+    rx: mpsc::Receiver<Result<html::Converted, String>>,
+    path: PathBuf,
+    /// The document that was open when it started.
+    open: Option<Arc<Vec<u8>>>,
+}
 
 type PiiResult = Result<pii::Report, String>;
 
@@ -324,6 +334,7 @@ impl App {
     /// Finish background jobs (OCR and the private info search).
     pub(super) fn poll_jobs(&mut self, ctx: &egui::Context) {
         self.poll_private_info(ctx);
+        self.poll_html(ctx);
         let Some(rx) = &self.x.ocr_job else { return };
         match rx.try_recv() {
             Ok(Ok((out, words))) => {
@@ -625,8 +636,52 @@ impl App {
         }
     }
 
+    /// Convert a web page and open the result.
+    pub(super) fn start_html(&mut self, path: PathBuf) {
+        let (tx, rx) = mpsc::channel();
+        let p = path.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(html::to_pdf(&p).map_err(|e| e.to_string()));
+        });
+        self.status = format!("Converting {} to PDF…", path.file_name().unwrap_or_default().to_string_lossy());
+        self.x.html_job = Some(HtmlJob { rx, path, open: self.doc.as_ref().map(|d| d.bytes.clone()) });
+    }
+
+    fn poll_html(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.x.html_job else { return };
+        let result = match job.rx.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+            Err(mpsc::TryRecvError::Disconnected) => Err("The conversion stopped unexpectedly".into()),
+            Ok(r) => r,
+        };
+        let job = self.x.html_job.take().expect("checked above");
+        self.status.clear();
+        let same = match (&self.doc, &job.open) {
+            (Some(d), Some(b)) => Arc::ptr_eq(&d.bytes, b),
+            (None, None) => true,
+            _ => false,
+        };
+        match result {
+            // Don't throw away work done in the meantime.
+            Ok(_) if !same => self.error = Some("The open document changed while the web page was being converted, so it was left open. Save it, then open the web page again.".into()),
+            Ok(c) => {
+                self.set_doc(None, c.pdf, None);
+                let Some(doc) = &mut self.doc else { return };
+                doc.dirty = true;
+                doc.suggested = job.path.file_stem().map(|s| format!("{}.pdf", s.to_string_lossy()));
+                let left_out = match c.blocked {
+                    0 => String::new(),
+                    1 => " 1 online item was left out to keep it private.".into(),
+                    n => format!(" {n} online items were left out to keep it private."),
+                };
+                self.status = format!("Converted to PDF.{left_out} Save it to keep it.");
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+
     pub(super) fn searching_private_info(&self) -> bool {
-        self.x.pii_job.is_some()
+        self.x.pii_job.is_some() || self.x.html_job.is_some()
     }
 
     pub(super) fn start_private_info(&mut self) {
@@ -1187,11 +1242,14 @@ impl App {
     /// File > Convert to PDF.
     pub(super) fn convert_to_pdf(&mut self) {
         let Some(p) = rfd::FileDialog::new()
-            .add_filter("Documents", &["docx", "doc", "odt", "rtf", "xlsx", "xls", "ods", "csv", "pptx", "ppt", "odp", "html", "htm", "md", "txt", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "gif", "webp"])
+            .add_filter("Documents", &["docx", "doc", "odt", "rtf", "xlsx", "xls", "ods", "csv", "pptx", "ppt", "odp", "html", "htm", "xhtml", "md", "txt", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "gif", "webp"])
             .pick_file()
         else {
             return;
         };
+        if html::is_html(&p) {
+            return self.start_html(p);
+        }
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let res = match ext.as_str() {
             "txt" => std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| amrpdf_core::convert::text_to_pdf(&t, 11.0).map_err(|e| e.to_string())),

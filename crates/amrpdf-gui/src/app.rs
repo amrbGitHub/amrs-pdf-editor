@@ -151,6 +151,8 @@ enum Action {
 
 struct Document {
     path: Option<PathBuf>,
+    /// Name offered when saving a document that was converted from another file.
+    suggested: Option<String>,
     bytes: Arc<Vec<u8>>,
     renderer: Renderer,
     sizes: Vec<(f32, f32)>,
@@ -169,6 +171,7 @@ impl Document {
         let sizes = (0..renderer.page_count()).map(|i| renderer.page_size(i).unwrap_or((612.0, 792.0))).collect();
         Ok(Document {
             path,
+            suggested: None,
             bytes: Arc::new(bytes),
             renderer,
             sizes,
@@ -197,6 +200,7 @@ impl Document {
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
+            .or_else(|| self.suggested.clone())
             .unwrap_or_else(|| "Untitled.pdf".into())
     }
 }
@@ -397,12 +401,19 @@ impl App {
     // ----------------------------------------------------------------- files
 
     fn open_dialog(&mut self) {
-        if let Some(p) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).pick_file() {
+        let picked = rfd::FileDialog::new()
+            .add_filter("PDF, web page or image", &["pdf", "html", "htm", "xhtml", "png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp"])
+            .add_filter("PDF", &["pdf"])
+            .pick_file();
+        if let Some(p) = picked {
             self.open_path(p);
         }
     }
 
     fn open_path(&mut self, path: PathBuf) {
+        if amrpdf_core::html::is_html(&path) {
+            return self.start_html(path);
+        }
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
@@ -869,7 +880,7 @@ impl App {
             if ui.button("Create PDF from images…").clicked() {
                 actions.push(Action::CreateFromImages);
             }
-            if ui.button("Convert to PDF (Word, Excel, Markdown, text…)…").clicked() {
+            if ui.button("Convert to PDF (Word, Excel, HTML, Markdown, text…)…").clicked() {
                 ui.close();
                 self.convert_to_pdf();
             }
@@ -1771,7 +1782,7 @@ impl App {
                 }
             });
             ui.add_space(14.0);
-            ui.label(RichText::new("…or drop a PDF or image anywhere in this window").color(p.weak));
+            ui.label(RichText::new("…or drop a PDF, web page (HTML) or image anywhere in this window").color(p.weak));
         });
     }
 
