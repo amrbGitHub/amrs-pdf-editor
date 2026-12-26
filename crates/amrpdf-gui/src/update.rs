@@ -508,6 +508,18 @@ mod tests {
         }
     }
 
+    /// Uses the internet: `cargo test -p amrpdf-gui real_release -- --ignored`
+    #[test]
+    #[ignore]
+    fn real_release_downloads() {
+        let s = Source::github();
+        let new = check(&s, &Kind::Portable, "0.1.0").unwrap().expect("a newer release");
+        let path = download(&s, &new.file.expect("a file for this system"), &|_| {}).unwrap();
+        println!("got {} {}", new.version, path.display());
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        assert_eq!(check(&s, &Kind::Portable, &new.version).unwrap(), None);
+    }
+
     #[test]
     fn offline_is_an_error_not_a_hang() {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
