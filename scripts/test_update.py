@@ -64,7 +64,8 @@ for _ in range(90):
     pids = running()
     if now != before and pids:
         time.sleep(4)
-        assert running(), "the new version started but didn't stay open"
+        pids = running()
+        assert len(pids) == 1, f"expected one copy of the new version, found {pids}"
         print("updated and running again:", pids)
         break
 else:

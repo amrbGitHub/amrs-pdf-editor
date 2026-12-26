@@ -282,8 +282,9 @@ impl App {
             Some(Click::Page) => ctx.open_url(egui::OpenUrl::new_tab(update::PAGE)),
             Some(Click::Close) => u.state = State::Idle,
             Some(Click::Install) => {
-                let State::Ready(_, path) = &u.state else { return };
-                match update::install(&u.kind, path) {
+                // Leaving `Ready` first means a double click can't install twice.
+                let State::Ready(_, path) = std::mem::take(&mut u.state) else { return };
+                match update::install(&u.kind, &path) {
                     Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                     Err(e) => u.state = State::Failed(e),
                 }
