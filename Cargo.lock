@@ -213,7 +213,7 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "amrpdf-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "amrpdf-core",
  "anyhow",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "amrpdf-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "getrandom 0.4.4",
  "hayro",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "amrpdf-gui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "amrpdf-core",
  "eframe",
