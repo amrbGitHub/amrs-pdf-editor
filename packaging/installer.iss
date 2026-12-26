@@ -80,6 +80,26 @@ Root: HKCU; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueTyp
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "Software\{#AppKey}\Capabilities"; Flags: uninsdeletevalue
 
 [Run]
+; The in-app updater installs silently and wants the app opened again.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: Relaunch
 Filename: "{app}\{#AppExe}"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
 ; Windows only lets the user pick a default app, so open the right Settings page.
 Filename: "ms-settings:defaultapps?registeredAppUser={#StringChange(StringChange(AppName, "'", "%27"), " ", "%20")}"; Description: "Choose it as my default PDF app (opens Settings)"; Flags: shellexec nowait postinstall skipifsilent unchecked
+
+#ifndef TestBuild
+[UninstallDelete]
+Type: files; Name: "{userappdata}\AmrPDF\updates.txt"
+Type: files; Name: "{userappdata}\AmrPDF\running.lock"
+Type: dirifempty; Name: "{userappdata}\AmrPDF"
+#endif
+
+[Code]
+function Relaunch: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+      Result := True;
+end;

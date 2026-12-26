@@ -22,6 +22,7 @@ use std::sync::Arc;
 mod fill;
 mod shot;
 mod panels;
+mod updates;
 
 const MAX_RENDERS_PER_FRAME: usize = 2;
 const PAGE_GAP: f32 = 22.0;
@@ -261,6 +262,7 @@ pub struct App {
     search: String,
     search_hits: Vec<text::Hit>,
     form_values: Vec<(forms::Field, String)>,
+    updates: updates::Updates,
     form_type: forms::FormType,
     /// Width the top bar's right-hand controls took last frame.
     top_right_width: f32,
@@ -331,7 +333,11 @@ impl PageLayout {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> Self {
-        Self::with_context(&cc.egui_ctx, initial)
+        let mut app = Self::with_context(&cc.egui_ctx, initial);
+        if app.shot.is_none() {
+            app.updates = updates::Updates::start();
+        }
+        app
     }
 
     fn with_context(ctx: &egui::Context, initial: Option<PathBuf>) -> Self {
@@ -346,7 +352,7 @@ impl App {
             zoom: 1.25,
             current_page: 0,
             scroll_to: None,
-            status: "Everything stays on this computer: no uploads, no accounts, no telemetry.".into(),
+            status: "Your documents stay on this computer: no uploads, no accounts, no telemetry.".into(),
             error: None,
             password_prompt: None,
             drag_start: None,
@@ -381,6 +387,7 @@ impl App {
             search: String::new(),
             search_hits: Vec::new(),
             form_values: Vec::new(),
+            updates: updates::Updates::off(),
             form_type: forms::FormType::None,
             top_right_width: 640.0,
             shot: shot::Shot::from_env(),
@@ -928,6 +935,17 @@ impl App {
                 ui.ctx().set_theme(pref);
             }
         });
+        ui.menu_button("Help", |ui| {
+            if ui.button("Check for updates").clicked() {
+                self.updates.check(true);
+            }
+            let mut on = self.updates.automatic();
+            if ui.checkbox(&mut on, "Check once a day").changed() {
+                self.updates.set_automatic(on);
+            }
+            ui.separator();
+            ui.label(RichText::new(concat!("Version ", env!("CARGO_PKG_VERSION"))).weak());
+        });
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
@@ -955,7 +973,7 @@ impl App {
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     ui.add_space(6.0);
-                    ui.label(RichText::new("100% offline · open source").small().weak());
+                    ui.label(RichText::new("Works offline · open source").small().weak());
                 });
             });
         });
@@ -1765,7 +1783,7 @@ impl App {
             ui.label(RichText::new("Amr's PDF Editor").font(theme::bold(64.0)));
             ui.label(RichText::new("A private PDF editor. Your documents never leave this computer.").size(18.0).color(p.weak));
             ui.add_space(18.0);
-            let chips = [("OFFLINE", theme::GREEN), ("OPEN SOURCE", theme::BLUE), ("NO ACCOUNTS", theme::PINK), ("AES-256", theme::ORANGE)];
+            let chips = [("PRIVATE", theme::GREEN), ("OPEN SOURCE", theme::BLUE), ("NO ACCOUNTS", theme::PINK), ("AES-256", theme::ORANGE)];
             ui.allocate_ui_with_layout(Vec2::new(400.0, 26.0), egui::Layout::left_to_right(Align::Center), |ui| {
                 for (t, c) in chips {
                     theme::chip(ui, t, c);
@@ -1879,7 +1897,7 @@ impl App {
             .frame(egui::Frame::new().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 6, bottom: 8 }))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    theme::chip(ui, "OFFLINE", theme::GREEN);
+                    theme::chip(ui, "PRIVATE", theme::GREEN);
                     ui.label(RichText::new(&self.status).small().color(p.weak));
                     if self.mode != Mode::None {
                         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -1928,6 +1946,7 @@ impl App {
             });
 
         self.poll_jobs(&ctx);
+        self.update_card(&ctx);
         self.signature_window(&ctx);
         self.password_dialog(&ctx);
         self.error_dialog(&ctx);

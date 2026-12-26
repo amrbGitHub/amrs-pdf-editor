@@ -6,7 +6,7 @@
   <a href="#license"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-B9D7FF?style=flat-square&labelColor=121212"></a>
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-FFD9A8?style=flat-square&labelColor=121212">
   <img alt="unsafe forbidden in the core" src="https://img.shields.io/badge/unsafe-forbidden-B8F2C8?style=flat-square&labelColor=121212">
-  <img alt="No network access" src="https://img.shields.io/badge/network-none-FFB3D1?style=flat-square&labelColor=121212">
+  <img alt="Documents are never uploaded" src="https://img.shields.io/badge/uploads-none-FFB3D1?style=flat-square&labelColor=121212">
   <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-FFE58A?style=flat-square&labelColor=121212">
 </p>
 
@@ -24,7 +24,7 @@ PDF jobs entirely on your own computer.
 
 | 🔒 Private | 🦀 Memory-safe | 🆓 Free |
 |---|---|---|
-| No network code at all: no uploads, accounts, telemetry or update checks. | Pure Rust from file parsing to rendering. No PDFium, MuPDF or Ghostscript, and the core library forbids `unsafe` code. | Every tool is included, with no paid tier. MIT-licensed: use it, change it and share it, with credit. |
+| Your documents are never uploaded, and there are no accounts or telemetry. The app only goes online to check for updates, if you allow it. | Pure Rust from file parsing to rendering. No PDFium, MuPDF or Ghostscript, and the core library forbids `unsafe` code. | Every tool is included, with no paid tier. MIT-licensed: use it, change it and share it, with credit. |
 
 ## Screenshots
 
@@ -298,6 +298,12 @@ crates/
   deletes its text, vector content, annotations and form fields. Text on
   those pages can no longer be selected. Pages without redactions are not
   changed.
+- **Updates** are the only thing the app uses the internet for. It asks first,
+  then checks GitHub once a day, or only when you choose Help > Check for
+  updates. Nothing about you or your documents is sent, though GitHub sees your
+  IP address. A download is used only if its size and SHA-256 match what GitHub
+  lists for the release. That protects against damaged or altered downloads, but
+  not against someone taking over the project's GitHub account.
 - **HTML files** are laid out by a browser that's already installed, running
   hidden with an empty profile and no internet access. Images, fonts and scripts
   a page loads from the web are left out, and the app tells you how many. Files

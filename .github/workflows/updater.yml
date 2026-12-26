@@ -1,0 +1,63 @@
+# Checks that installed copies really update themselves. Started by hand; run
+# it after changing the updater or the packaging.
+name: Updater
+on: workflow_dispatch
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: macos, os: macos-15-intel }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux dependencies
+        if: matrix.name == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 xvfb mesa-vulkan-drivers
+      - name: Windows, installed and portable
+        if: matrix.name == 'windows'
+        run: |
+          choco install innosetup -y --no-progress
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1
+          cargo build --release --locked -p amrpdf-gui --features test-updates --target-dir target/updater
+          old=target/updater/release/amrpdf-app.exe
+          powershell -NoProfile -Command "Start-Process (Get-Item dist/*-setup.exe) -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait"
+          dir="$(cygpath "$LOCALAPPDATA")/Programs/AmrPDF"
+          cp "$old" "$dir/amrpdf-app.exe"
+          python scripts/test_update.py "$dir/amrpdf-app.exe" dist/*-setup.exe AmrsPDFEditor-9.9.9-setup.exe
+          powershell -NoProfile -Command "Get-Process amrpdf-app | Stop-Process"
+          mkdir portable && (cd portable && 7z x ../dist/*-portable.zip > /dev/null)
+          app=$(echo portable/*/"Amr's PDF Editor.exe")
+          cp "$old" "$app"
+          python scripts/test_update.py "$app" dist/*-portable.zip AmrsPDFEditor-9.9.9-portable.zip
+      - name: Linux, portable
+        if: matrix.name == 'linux'
+        run: |
+          gh release download -p '*-portable.tar.gz' -D new
+          cargo build --locked -p amrpdf-gui --features test-updates
+          mkdir app && tar -xf new/*.tar.gz -C app
+          cp target/debug/amrpdf-app app/*/
+          xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/test_update.py app/*/amrpdf-app new/*.tar.gz AmrsPDFEditor-9.9.9-linux-x64-portable.tar.gz
+      - name: macOS
+        if: matrix.name == 'macos'
+        run: |
+          gh release download -p '*-macos.dmg' -D new
+          cargo build --locked -p amrpdf-gui --features test-updates
+          hdiutil attach new/*.dmg -mountpoint /tmp/dmg -nobrowse
+          cp -R "/tmp/dmg/Amr's PDF Editor.app" /Applications/
+          hdiutil detach /tmp/dmg
+          app="/Applications/Amr's PDF Editor.app"
+          cp target/debug/amrpdf-app "$app/Contents/MacOS/"
+          codesign --force --deep --sign - "$app"
+          python3 scripts/test_update.py "$app/Contents/MacOS/amrpdf-app" new/*.dmg AmrsPDFEditor-9.9.9-macos.dmg
